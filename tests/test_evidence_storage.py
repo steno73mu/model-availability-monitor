@@ -64,3 +64,13 @@ def test_probe_event_idempotency_prevents_duplicate_evidence(store):
         store.record_probe_events([event], {model_id: ModelState.AVAILABLE}, {model_id: 1.0})
     history = store.history(model_id)
     assert len(history) == 1
+
+def test_model_is_retired_after_three_missing_syncs_and_recovers(store):
+    model_id = "nvidia/retiring-model"
+    store.upsert_model(model_id, "llm_chat", "openai_chat_v1", ModelState.NOT_TESTED)
+    assert store.reconcile_sync(set())["retired"] == 0
+    assert store.reconcile_sync(set())["retired"] == 0
+    assert store.reconcile_sync(set())["retired"] == 1
+    assert store.get_model(model_id).state is ModelState.RETIRED
+    assert store.reconcile_sync({model_id})["reappeared"] == 1
+    assert store.get_model(model_id).state is ModelState.NOT_TESTED
