@@ -35,7 +35,11 @@ CREATE TABLE IF NOT EXISTS models (
     execution_mode TEXT NOT NULL DEFAULT 'unknown',
     modality TEXT NOT NULL DEFAULT 'llm_chat',
     confidence TEXT NOT NULL DEFAULT 'UNKNOWN',
-    access_status TEXT NOT NULL DEFAULT 'UNKNOWN'
+    access_status TEXT NOT NULL DEFAULT 'UNKNOWN',
+    provider TEXT NOT NULL DEFAULT 'nvidia-build',
+    source_type TEXT,
+    source_uri TEXT,
+    source_id TEXT
 );
 CREATE TABLE IF NOT EXISTS probe_events (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,6 +98,24 @@ class SQLiteStore:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
 
+    def record_source(self, source_type: str, source_uri: str) -> str:
+        """Upsert source provenance and return a stable source identifier."""
+        import hashlib
+
+        source_id = hashlib.sha256(f"{source_type}|{source_uri}".encode()).hexdigest()
+        conn = self.connect()
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO sources(source_id, source_type, source_uri, last_seen) "
+                    "VALUES (?, ?, ?, ?) ON CONFLICT(source_id) DO UPDATE SET "
+                    "last_seen=excluded.last_seen",
+                    (source_id, source_type, source_uri, _iso(_utcnow())),
+                )
+        finally:
+            conn.close()
+        return source_id
+
     # ------------------------------------------------------------------ conns
     def connect(self, readonly: bool = False) -> sqlite3.Connection:
         """Open the database.
@@ -128,6 +150,10 @@ class SQLiteStore:
                 "modality": "TEXT NOT NULL DEFAULT 'llm_chat'",
                 "confidence": "TEXT NOT NULL DEFAULT 'UNKNOWN'",
                 "access_status": "TEXT NOT NULL DEFAULT 'UNKNOWN'",
+                "provider": "TEXT NOT NULL DEFAULT 'nvidia-build'",
+                "source_type": "TEXT",
+                "source_uri": "TEXT",
+                "source_id": "TEXT",
             }
             for name, definition in model_additions.items():
                 if name not in model_columns:
@@ -188,6 +214,10 @@ class SQLiteStore:
         *,
         modality: str = "llm_chat",
         execution_mode: str = "unknown",
+        provider: str = "nvidia-build",
+        source_type: str | None = None,
+        source_uri: str | None = None,
+        source_id: str | None = None,
     ) -> None:
         """Insert a model, or refresh its metadata without touching its state."""
         conn = self.connect()
@@ -196,17 +226,23 @@ class SQLiteStore:
                 conn.execute(
                     """
                     INSERT INTO models
-                        (model_id, category, protocol, state, detail, updated_at, modality, execution_mode)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (model_id, category, protocol, state, detail, updated_at, modality, execution_mode,
+                         provider, source_type, source_uri, source_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(model_id) DO UPDATE SET
                         category   = excluded.category,
                         protocol   = excluded.protocol,
                         detail     = excluded.detail,
                         updated_at = excluded.updated_at,
                         modality = excluded.modality,
-                        execution_mode = excluded.execution_mode
+                        execution_mode = excluded.execution_mode,
+                        provider = excluded.provider,
+                        source_type = excluded.source_type,
+                        source_uri = excluded.source_uri,
+                        source_id = excluded.source_id
                     """,
-                    (model_id, category, protocol, state.value, detail, _iso(_utcnow()), modality, execution_mode),
+                    (model_id, category, protocol, state.value, detail, _iso(_utcnow()), modality, execution_mode,
+                     provider, source_type, source_uri, source_id),
                 )
         finally:
             conn.close()
@@ -310,7 +346,7 @@ class SQLiteStore:
             rows = conn.execute(
                 "SELECT model_id, category, protocol, state, technical_score,"
                 " last_probe_at, detail, modality, execution_mode, confidence, access_status "
-                "FROM models ORDER BY model_id"
+                ", provider, source_type, source_uri, source_id FROM models ORDER BY model_id"
             ).fetchall()
             capability_rows = conn.execute(
                 "SELECT model_id, capability, status FROM capabilities"
@@ -347,6 +383,10 @@ class SQLiteStore:
                     confidence=row[9] or "UNKNOWN",
                     access_status=row[10] or "UNKNOWN",
                     excluded_account_events=int(access_counts.get(row[0], 0)),
+                    provider=row[11] or "nvidia-build",
+                    source_type=row[12],
+                    source_uri=row[13],
+                    source_id=row[14],
                     capabilities={
                         item[1]: item[2]
                         for item in capability_rows
