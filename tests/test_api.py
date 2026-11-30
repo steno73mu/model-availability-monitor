@@ -28,8 +28,8 @@ def test_models_returns_empty_registry(tmp_path):
 
 
 def test_fresh_app_initializes_empty_registry(tmp_path):
-    client = TestClient(create_app(store=SQLiteStore(tmp_path / "fresh.db")))
-    response = client.get("/models")
+    with TestClient(create_app(store=SQLiteStore(tmp_path / "fresh.db"))) as client:
+        response = client.get("/models")
     assert response.status_code == 200
     assert response.json() == {"count": 0, "models": []}
 
