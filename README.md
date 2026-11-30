@@ -1,52 +1,46 @@
-# Model Availability & Capability Monitor (v1.2)
+# Model Availability & Capability Monitor
 
-Offline-first monitor that tracks which models are actually reachable and usable,
-classifying them with an explicit state machine instead of a binary "up/down" flag.
+Offline-first Python CLI for model discovery, probe outcomes, and evidence-backed recommendations.
 
-## Design rules
+> **Implementation status:** partial implementation of specification v1.2. See docs/IMPLEMENTATION_STATUS.md for verified gaps. This is not yet a complete v1.2 implementation.
 
-- **No network without authorization.** Every remote call goes through
-  `require_online_authorization(online)`; without `--online` the tool refuses to
-  emit any request (`OnlineAuthorizationError`).
-- **Secrets are never printed.** API keys (`nvapi-*`) and `Bearer` tokens are
-  redacted from any text that reaches stdout/stderr.
-- **Reads never write.** `query` and `recommend` open the SQLite database with
-  `mode=ro` (read-only URI), so they cannot mutate state or credentials.
-- **`recommend` never modifies configuration.** It only reads the database and
-  reports `config_modified: false`.
+## Safety
+- Remote discovery and probes require explicit --online authorization.
+- Authorization is checked before storage initialization.
+- Consultive commands do not initialize or write the SQLite registry; reads use mode=ro.
+- Credentials are redacted before output or persistence.
+- Recommendations are advisory only; no Hermes, Claude Code, OpenCode, Codex, or other runtime configuration is read or modified.
 
 ## Install
-
+Python 3.11 or newer.
 ```bash
-python3 -m venv .venv
+python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
 ```
 
-## Usage
-
+## CLI
 ```bash
-model-monitor sync --online      # Tier 0 discovery: GET /v1/models (+ optional catalog)
-model-monitor probe --online     # Tier 1/Tier 2 probes with budget + deduplication
-model-monitor query --state AVAILABLE
-model-monitor inspect meta/llama-3.1-8b-instruct
-model-monitor recommend
+model-monitor sync --online
+model-monitor probe --online
+model-monitor query --status AVAILABLE --json
+model-monitor inspect meta/llama-3.1-8b-instruct --json
+model-monitor recommend --json
 ```
+JSON is the default output format; --json is accepted explicitly.
 
-`--online` is mandatory for `sync` and `probe`. Without it, the command fails
-before any socket is opened.
+| Exit | Meaning |
+|---:|---|
+| 0 | Success, including STALE_OR_EMPTY recommendation evidence |
+| 2 | Invalid or missing model argument |
+| 3 | Remote command without --online |
+| 4 | Registry missing or empty |
 
-## States
-
-`NOT_TESTED`, `NOT_LISTED`, `NOT_DEPLOYED`, `UNSUPPORTED_TEST`, `AVAILABLE`,
-`DEGRADED`, `RATE_LIMITED`, `AUTH_REQUIRED`, `UNAVAILABLE`, `RETIRED`.
-
-## Testing
-
+## Tests
 ```bash
-pytest -v
+python -m pytest -q
 ```
+Tests use httpx.MockTransport. CI covers Python 3.11, 3.12, and 3.13.
 
-All tests are 100% offline and use `httpx.MockTransport`: the network guard,
-credential redaction, SQLite read-only access, score composition and the
-end-to-end `recommend` flow are verified without any real endpoint.
+## License
+MIT; see LICENSE.

@@ -1,35 +1,15 @@
-"""State machine: map a probe event to a :class:`ModelState`."""
-
-from __future__ import annotations
-
+"""Map one probe outcome to a model state."""
 from ..domain.enums import ModelState
 from ..domain.schemas import ProbeEvent
-
-UNAVAILABLE_STATUS = (503, 502, 500, 504)
-
-
-def classify(event: ProbeEvent) -> ModelState:
-    """Resolve the state implied by a single probe outcome."""
-    if event.status_code is None:
-        # Transport error or a protocol we cannot test.
-        if event.error and "unsupported" in event.error:
-            return ModelState.UNSUPPORTED_TEST
-        return ModelState.UNAVAILABLE
-
-    if event.status_code == 200:
-        latency = event.latency_ms or 0.0
-        from ..connectors.nvidia import LATENCY_DEGRADED_MS
-
-        if latency > LATENCY_DEGRADED_MS:
-            return ModelState.DEGRADED
-        return ModelState.AVAILABLE
-
-    if event.status_code in (401, 403):
-        return ModelState.AUTH_REQUIRED
-    if event.status_code == 429:
-        return ModelState.RATE_LIMITED
-    if event.status_code in (404, 410):
-        return ModelState.NOT_DEPLOYED
-    if event.status_code == 400:
-        return ModelState.UNSUPPORTED_TEST
-    return ModelState.UNAVAILABLE
+LATENCY_DEGRADED_MS=15000.0
+def classify(event:ProbeEvent)->ModelState:
+ if event.status_code is None:
+  return ModelState.UNSUPPORTED_TEST if event.error and "unsupported" in event.error.lower() else ModelState.UNAVAILABLE
+ if 200<=event.status_code<300:
+  if not event.ok:return ModelState.UNAVAILABLE
+  return ModelState.DEGRADED if (event.latency_ms or 0)>LATENCY_DEGRADED_MS else ModelState.AVAILABLE
+ if event.status_code in (401,403):return ModelState.AUTH_REQUIRED
+ if event.status_code==429:return ModelState.RATE_LIMITED
+ if event.status_code in (404,410):return ModelState.NOT_DEPLOYED
+ if event.status_code==400:return ModelState.UNSUPPORTED_TEST
+ return ModelState.UNAVAILABLE

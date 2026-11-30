@@ -23,7 +23,7 @@ from ..security.sanitizer import (
 
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com"
 
-LATENCY_DEGRADED_MS = 5_000.0
+LATENCY_DEGRADED_MS = 15_000.0
 
 # ----------------------------------------------------------------------
 # Classification (id -> category -> protocol)
@@ -167,7 +167,13 @@ class NVIDIAConnector:
             with self._client() as client:
                 response = client.post(url, json=payload)
             latency_ms = round((time.monotonic() - start) * 1000, 2)
-            ok = response.status_code == 200
+            ok = 200 <= response.status_code < 300
+            if ok:
+                try:
+                    payload = response.json()
+                    ok = isinstance(payload, (dict, list)) and bool(payload)
+                except ValueError:
+                    ok = False
             return ProbeEvent(
                 model_id=model_id,
                 tier=tier,
