@@ -1,0 +1,66 @@
+from datetime import datetime, timedelta, timezone
+
+from model_monitor.domain.enums import ModelState
+from model_monitor.domain.schemas import ProbeEvent
+from model_monitor.storage.sqlite_store import SQLiteStore
+
+
+def test_schema_migrations_are_idempotent_and_additive(tmp_path):
+    store = SQLiteStore(tmp_path / "migrations.sqlite")
+    store.init_schema()
+    store.init_schema()
+    context = store.probe_context("not-present")
+    assert context == {}
+
+
+def test_model_metadata_and_capability_evidence_round_trip(store):
+    store.upsert_model(
+        "nvidia/test-embed",
+        "embeddings",
+        "openai_embeddings_v1",
+        ModelState.NOT_TESTED,
+        modality="embeddings",
+        execution_mode="hosted_serverless",
+    )
+    store.record_capability("nvidia/test-embed", "embeddings", "VERIFIED", "probe fixture")
+    record = store.get_model("nvidia/test-embed")
+    assert record is not None
+    assert record.modality == "embeddings"
+    assert record.execution_mode == "hosted_serverless"
+    assert record.capabilities["embeddings"] == "VERIFIED"
+
+
+def test_probe_history_and_failure_context_are_persisted(store):
+    model_id = "nvidia/test-chat"
+    store.upsert_model(model_id, "llm_chat", "openai_chat_v1", ModelState.NOT_TESTED)
+    now = datetime.now(timezone.utc)
+    events = [
+        ProbeEvent(
+            model_id=model_id, tier=1, status_code=503, ok=False,
+            error="temporary failure", created_at=now,
+        )
+    ]
+    store.record_probe_events(
+        events,
+        {model_id: ModelState.UNAVAILABLE},
+        {model_id: None},
+        failure_counts={model_id: 1},
+        access_statuses={model_id: "UNKNOWN"},
+    )
+    context = store.probe_context(model_id)
+    assert context["consecutive_failures"] == 1
+    history = store.history(model_id)
+    assert len(history) == 1
+    assert history[0]["status_code"] == 503
+
+
+def test_probe_event_idempotency_prevents_duplicate_evidence(store):
+    model_id = "nvidia/idempotent"
+    event = ProbeEvent(
+        model_id=model_id, tier=1, status_code=200, latency_ms=10, ok=True,
+        idempotency_key="stable-test-key",
+    )
+    for _ in range(2):
+        store.record_probe_events([event], {model_id: ModelState.AVAILABLE}, {model_id: 1.0})
+    history = store.history(model_id)
+    assert len(history) == 1
