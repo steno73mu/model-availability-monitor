@@ -8,10 +8,12 @@ For tests the constructor accepts an ``httpx`` transport (e.g.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from email.utils import parsedate_to_datetime
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -118,6 +120,7 @@ class NVIDIAConnector:
         online: bool,
         catalog: Iterable[dict[str, Any]] | None = None,
         catalog_url: str | None = None,
+        manifest_paths: Iterable[str | Path] | None = None,
     ) -> list[DiscoveredModel]:
         """Tier 0 discovery from the gateway and an optional NVIDIA Build catalog."""
         require_online_authorization(online)
@@ -165,6 +168,53 @@ class NVIDIAConnector:
                     source_uri=build_url if catalog_payload else None,
                     metadata={k: v for k, v in entry.items() if k not in {"id", "model_id", "name"}},
                 )
+        paths = list(manifest_paths or [])
+        configured_paths = os.environ.get("NVIDIA_MANIFEST_PATHS", "")
+        if configured_paths:
+            paths.extend(path for path in configured_paths.split(os.pathsep) if path)
+        for raw_path in paths:
+            manifest_path = Path(raw_path).expanduser()
+            files = sorted(manifest_path.glob("*.json")) if manifest_path.is_dir() else [manifest_path]
+            for manifest_file in files:
+                if not manifest_file.is_file():
+                    continue
+                try:
+                    document = json.loads(manifest_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise ValueError(f"invalid NVIDIA manifest: {manifest_file}") from exc
+                entries = document if isinstance(document, list) else (
+                    document.get("models", [document]) if isinstance(document, dict) else []
+                )
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    model_id = str(entry.get("model_id") or entry.get("id") or entry.get("name") or "")
+                    if not model_id or model_id in discovered:
+                        continue
+                    modality = str(entry.get("modality") or classify_category(model_id))
+                    if modality not in _PROTOCOL_BY_MODALITY:
+                        modality = classify_category(model_id)
+                    protocol = str(entry.get("protocol") or classify_protocol(modality))
+                    if protocol not in {
+                        "openai_chat_v1", "openai_responses_v1", "openai_embeddings_v1",
+                        "nvidia_genai_rest", "nvidia_retrieval_rest", "nvidia_ocr_rest",
+                        "custom_rest", "unknown",
+                    }:
+                        protocol = classify_protocol(modality)
+                    safe_metadata = {
+                        key: entry[key] for key in ("provider", "api_version", "description", "service_type")
+                        if key in entry
+                    }
+                    discovered[model_id] = DiscoveredModel(
+                        model_id=model_id,
+                        source="manifest",
+                        category=modality,
+                        modality=modality,
+                        protocol=protocol,
+                        execution_mode=entry.get("execution_mode", "unknown"),
+                        source_uri=str(manifest_file),
+                        metadata=safe_metadata,
+                    )
         return list(discovered.values())
 
     # ------------------------------------------------------------------ probes
