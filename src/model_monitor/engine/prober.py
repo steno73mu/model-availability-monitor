@@ -134,7 +134,11 @@ class Prober:
                     failures = 0
                     cooldowns[model_id] = now
                     auth_blocks[model_id] = now
-                elif event.status_code is None or event.status_code >= 500:
+                elif (
+                    event.status_code is None
+                    or event.status_code >= 500
+                    or (200 <= event.status_code < 300 and not event.ok)
+                ):
                     failures += 1
             states[model_id] = final_state
             failure_counts[model_id] = failures
