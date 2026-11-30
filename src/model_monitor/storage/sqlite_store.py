@@ -230,7 +230,7 @@ class SQLiteStore:
             with conn:
                 now = _iso(_utcnow())
                 for event in events:
-                    conn.execute(
+                    inserted = conn.execute(
                         """
                         INSERT OR IGNORE INTO probe_events
                             (model_id, tier, status_code, latency_ms, ok, error, created_at, capability, idempotency_key)
@@ -250,7 +250,7 @@ class SQLiteStore:
                             ).hexdigest(),
                         ),
                     )
-                    if event.status_code in (401, 403, 429):
+                    if inserted.rowcount and event.status_code in (401, 403, 429):
                         conn.execute(
                             "INSERT INTO access_events(model_id, status, created_at) VALUES (?, ?, ?)",
                             (
