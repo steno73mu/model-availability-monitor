@@ -59,6 +59,7 @@ class ModelRecord(BaseModel):
     execution_mode: str = ExecutionMode.UNKNOWN.value
     state: ModelState
     technical_score: float | None = Field(default=None, ge=0, le=1)
+    p50_latency_ms: float | None = Field(default=None, ge=0)
     last_probe_at: datetime | None = None
     evidence_status: EvidenceStatus = EvidenceStatus.STALE_OR_EMPTY
     detail: str | None = None
