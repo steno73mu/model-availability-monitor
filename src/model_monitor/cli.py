@@ -260,6 +260,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("sync", "probe") and not args.online:
         print("error: remote access denied; pass --online", file=sys.stderr)
         return EXIT_NETWORK_AUTHORIZATION_REQUIRED
+    if args.command == "probe":
+        if args.budget_seconds < 0 or (args.tier == 2 and not args.capability) or (args.tier == 1 and args.capability):
+            print("error: invalid probe budget/tier/capability combination", file=sys.stderr)
+            return EXIT_INVALID_ARGUMENT
+    if args.command == "query" and args.limit < 1:
+        print("error: --limit must be at least 1", file=sys.stderr)
+        return EXIT_INVALID_ARGUMENT
+    if args.command == "inspect" and args.history_limit < 0:
+        print("error: --history-limit cannot be negative", file=sys.stderr)
+        return EXIT_INVALID_ARGUMENT
+    if args.command == "recommend" and (
+        args.limit < 1 or args.max_age_hours <= 0
+        or (args.max_latency_ms is not None and args.max_latency_ms <= 0)
+    ):
+        print("error: invalid recommendation limit, age, or latency bound", file=sys.stderr)
+        return EXIT_INVALID_ARGUMENT
 
     store = SQLiteStore(args.db)
     try:
