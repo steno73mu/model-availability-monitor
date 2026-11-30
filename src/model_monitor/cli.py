@@ -58,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     sync = sub.add_parser("sync", help="discover NVIDIA models")
     sync.add_argument("--provider", choices=["nvidia-build"], default="nvidia-build")
     sync.add_argument("--catalog-url")
+    sync.add_argument("--manifest", action="append", default=[])
     sync.add_argument("--online", action="store_true")
     sync.add_argument("--json", action="store_true")
 
@@ -99,9 +100,18 @@ def _print(payload: object) -> None:
 
 
 def _cmd_sync(args: argparse.Namespace, store: SQLiteStore) -> int:
-    models = NVIDIAConnector().discover(online=args.online, catalog_url=args.catalog_url)
+    models = NVIDIAConnector().discover(
+        online=args.online,
+        catalog_url=args.catalog_url,
+        manifest_paths=args.manifest,
+    )
     for model in models:
-        state = ModelState.NOT_TESTED if model.source == "endpoint" else ModelState.NOT_LISTED
+        if model.source == "catalog":
+            state = ModelState.NOT_LISTED
+        elif model.execution_mode == "nim_container_downloadable":
+            state = ModelState.NOT_DEPLOYED
+        else:
+            state = ModelState.NOT_TESTED
         store.upsert_model(
             model.model_id,
             model.category or classify_category(model.model_id),
@@ -116,6 +126,7 @@ def _cmd_sync(args: argparse.Namespace, store: SQLiteStore) -> int:
         "discovered": len(models),
         "endpoint_models": sum(model.source == "endpoint" for model in models),
         "catalog_only_models": sum(model.source == "catalog" for model in models),
+        "manifest_models": sum(model.source == "manifest" for model in models),
         "schema_version": SCHEMA_VERSION,
     })
     return EXIT_OK
