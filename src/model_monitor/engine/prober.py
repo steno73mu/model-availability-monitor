@@ -121,6 +121,7 @@ class Prober:
                     baseline_p95_ms=baseline if isinstance(baseline, (int, float)) else None,
                     execution_mode=context.get("execution_mode", "unknown"),
                 )
+                event.state = final_state
                 if event.status_code in (401, 403):
                     access_statuses[model_id] = "UNAUTHORIZED"
                     auth_blocks[model_id] = now + timedelta(hours=24)
