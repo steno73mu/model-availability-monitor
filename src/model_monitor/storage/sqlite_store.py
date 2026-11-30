@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from ..domain.enums import EvidenceStatus, ModelState
 from ..domain.schemas import ModelRecord, ProbeEvent
+from ..security.sanitizer import redact_secrets
 
 DEFAULT_FRESH_WINDOW_SECONDS = 86_400
 
@@ -242,7 +243,7 @@ class SQLiteStore:
                             event.status_code,
                             event.latency_ms,
                             int(event.ok),
-                            event.error,
+                            redact_secrets(event.error),
                             _iso(event.created_at),
                             event.capability,
                             event.idempotency_key or __import__("hashlib").sha256(
@@ -438,7 +439,7 @@ class SQLiteStore:
                     "INSERT INTO capabilities(model_id, capability, status, evidence, verified_at) "
                     "VALUES (?, ?, ?, ?, ?) ON CONFLICT(model_id, capability) DO UPDATE SET "
                     "status=excluded.status, evidence=excluded.evidence, verified_at=excluded.verified_at",
-                    (model_id, capability, status, evidence, _iso(_utcnow()) if status.startswith("VERIFIED") else None),
+                    (model_id, capability, status, redact_secrets(evidence), _iso(_utcnow()) if status.startswith("VERIFIED") else None),
                 )
         finally:
             conn.close()
@@ -457,7 +458,6 @@ class SQLiteStore:
             ).fetchall()
         finally:
             conn.close()
-        from ..security.sanitizer import redact_secrets
         return [
             {
                 "tier": row[0], "capability": row[1], "status_code": row[2],
