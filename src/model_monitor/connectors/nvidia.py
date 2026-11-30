@@ -113,16 +113,28 @@ class NVIDIAConnector:
 
     # -------------------------------------------------------------- discovery
     def discover(
-        self, *, online: bool, catalog: Iterable[dict[str, Any]] | None = None
+        self,
+        *,
+        online: bool,
+        catalog: Iterable[dict[str, Any]] | None = None,
+        catalog_url: str | None = None,
     ) -> list[DiscoveredModel]:
-        """Tier 0 discovery: GET /v1/models (plus optional static catalog)."""
+        """Tier 0 discovery from the gateway and an optional NVIDIA Build catalog."""
         require_online_authorization(online)
         discovered: dict[str, DiscoveredModel] = {}
         with self._client() as client:
-            response = client.get(os.environ.get("NVIDIA_CATALOG_URL", "/v1/models"))
-            response.raise_for_status()
-            payload = response.json()
-        for item in payload.get("data", []):
+            endpoint_response = client.get(
+                os.environ.get("NVIDIA_MODELS_URL", "/v1/models")
+            )
+            endpoint_response.raise_for_status()
+            endpoint_payload = endpoint_response.json()
+            catalog_payload: dict[str, Any] = {}
+            build_url = catalog_url or os.environ.get("NVIDIA_BUILD_CATALOG_URL")
+            if build_url:
+                catalog_response = client.get(build_url)
+                catalog_response.raise_for_status()
+                catalog_payload = catalog_response.json()
+        for item in endpoint_payload.get("data", []):
             if isinstance(item, dict) and item.get("id"):
                 model_id = str(item["id"])
                 modality = classify_category(model_id)
@@ -132,15 +144,26 @@ class NVIDIAConnector:
                     execution_mode=item.get("execution_mode", "hosted_serverless"),
                     metadata={k: v for k, v in item.items() if k != "id"},
                 )
-        for entry in catalog or []:
-            model_id = str(entry.get("id") or "")
+        catalog_items = list(catalog or [])
+        if catalog_payload:
+            catalog_items.extend(
+                item for item in (
+                    catalog_payload.get("data")
+                    or catalog_payload.get("models")
+                    or catalog_payload.get("results")
+                    or []
+                ) if isinstance(item, dict)
+            )
+        for entry in catalog_items:
+            model_id = str(entry.get("id") or entry.get("model_id") or entry.get("name") or "")
             if model_id and model_id not in discovered:
                 modality = classify_category(model_id)
                 discovered[model_id] = DiscoveredModel(
                     model_id=model_id, source="catalog", category=modality,
                     modality=modality, protocol=classify_protocol(modality),
                     execution_mode=entry.get("execution_mode", "unknown"),
-                    metadata={k: v for k, v in entry.items() if k != "id"},
+                    source_uri=build_url if catalog_payload else None,
+                    metadata={k: v for k, v in entry.items() if k not in {"id", "model_id", "name"}},
                 )
         return list(discovered.values())
 
