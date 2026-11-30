@@ -1,4 +1,4 @@
-"""technical_score must exclude 429 (rate limit) and 401/403 (auth)."""
+"""Technical reliability excludes account events and requires a minimum sample."""
 
 from __future__ import annotations
 
@@ -16,12 +16,17 @@ def _event(status_code, latency_ms=100.0, ok=True, tier=1, model_id="m"):
     )
 
 
+def _repeat(event, count=3):
+    return [event.model_copy() for _ in range(count)]
+
+
 def test_infra_and_auth_errors_are_excluded():
-    baseline = technical_score([_event(200, 100.0)])
+    successes = [_event(200) for _ in range(3)]
+    baseline = technical_score(successes)
     with_infra = technical_score(
-        [_event(200, 100.0), _event(429, 5.0), _event(401, 5.0), _event(403, 5.0)]
+        successes + [_event(429, 5.0), _event(401, 5.0), _event(403, 5.0)]
     )
-    assert baseline == with_infra
+    assert baseline == with_infra == 1.0
 
 
 def test_only_excluded_events_yield_no_score():
@@ -29,13 +34,21 @@ def test_only_excluded_events_yield_no_score():
     assert EXCLUDED_STATUS_CODES == frozenset({429, 401, 403})
 
 
+def test_fewer_than_three_technical_events_yield_no_score():
+    assert technical_score([_event(200), _event(200)]) is None
+
+
 def test_genuine_failures_lower_the_score():
-    clean = technical_score([_event(200, 100.0), _event(200, 120.0)])
-    degraded = technical_score([_event(200, 100.0), _event(503, 1000.0, ok=False)])
-    assert degraded < clean
+    clean = technical_score([_event(200) for _ in range(3)])
+    degraded = technical_score(
+        [_event(200), _event(200), _event(503, 1000.0, ok=False)]
+    )
+    assert clean == 1.0
+    assert degraded is not None and degraded < clean
 
 
-def test_latency_reduces_the_score():
-    fast = technical_score([_event(200, 100.0)])
-    slow = technical_score([_event(200, 9_000.0)])
-    assert slow < fast
+def test_latency_degradation_reduces_the_score():
+    fast = technical_score([_event(200, 100.0) for _ in range(3)])
+    slow = technical_score([_event(200, 20_000.0) for _ in range(3)])
+    assert fast == 1.0
+    assert slow == 0.5
