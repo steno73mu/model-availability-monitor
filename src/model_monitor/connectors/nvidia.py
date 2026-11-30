@@ -21,7 +21,8 @@ from ..security.sanitizer import (
     require_online_authorization,
 )
 
-DEFAULT_BASE_URL = "https://integrate.api.nvidia.com"\nNVIDIA_CATALOG_URL = os.environ.get("NVIDIA_CATALOG_URL", "https://integrate.api.nvidia.com/v1/models")
+DEFAULT_BASE_URL = "https://integrate.api.nvidia.com"
+NVIDIA_CATALOG_URL = os.environ.get("NVIDIA_CATALOG_URL", "https://integrate.api.nvidia.com/v1/models")
 
 LATENCY_DEGRADED_MS = 15_000.0
 
