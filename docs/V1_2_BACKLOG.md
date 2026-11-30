@@ -1,8 +1,12 @@
-# v1.2 remaining implementation backlog
+# v1.2 hardening backlog
 
-- Complete all modality identifiers and protocol/execution resolver with manifest-based discovery (NVIDIA Build catalog and local/dedicated manifests).
-- Implement capability probe adapters and on-demand tier 2, including json mode and tool calling.
-- Persist consecutive failure counts, retry-after cooldown, auth retry suppression, retirement after three absent syncs.
-- Connect confidence and time-windowed weighted reliability to records and recommender.
-- Add source reconciliation, migration rollback strategy and evidence idempotency constraints.
-- Network isolation must be enforced by OS sandbox policy for production deployment; Python socket guard is not a hardened sandbox.
+The v1.2 CLI core is implemented. The following items remain intentionally visible rather than being represented as completed:
+
+1. Add an OS/container network namespace wrapper for strict offline commands; the in-process socket guard is defense-in-depth only.
+2. Integrate an NVIDIA Build catalog listing only after NVIDIA documents a stable public API and response contract. Until then use `--catalog-url` with an operator-verified endpoint.
+3. Add YAML manifest support only if required; JSON is the current manifest contract.
+4. Add modality-specific adapters beyond chat/reasoning, embeddings, and reranking, with fixtures for each provider protocol.
+5. Add managed downloadable-NIM lifecycle support only behind explicit operator consent and a separate security review.
+6. Consider pricing metadata, dashboard, and MCP server as separate future projects.
+
+Do not weaken offline authorization, secret redaction, evidence freshness, idempotency, or advisory-only guarantees to close this backlog.
