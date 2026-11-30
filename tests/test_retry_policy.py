@@ -64,3 +64,16 @@ def test_auth_required_blocks_automatic_retry_for_24_hours(store):
     assert context["consecutive_failures"] == 0
     assert prober.run(target, online=True, force=True) == []
     assert connector.calls == 1
+
+def test_invalid_2xx_payload_counts_as_technical_failure(store):
+    model_id = "example/invalid-payload"
+    store.upsert_model(model_id, "llm_chat", "openai_chat_v1", ModelState.NOT_TESTED)
+    connector = FakeConnector([
+        ProbeEvent(model_id=model_id, tier=1, status_code=200, ok=False, error="invalid payload")
+    ])
+    prober = Prober(connector, store)
+    assert prober.run(
+        [DiscoveredModel(model_id=model_id, category="llm_chat")], online=True
+    )
+    assert store.get_model(model_id).state is ModelState.UNAVAILABLE
+    assert store.probe_context(model_id)["consecutive_failures"] == 1
