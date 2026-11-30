@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS probe_events (
     error        TEXT,
     created_at   TEXT NOT NULL,
     capability TEXT NOT NULL DEFAULT 'availability',
-    idempotency_key TEXT
+    idempotency_key TEXT,
+    state TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_probe_events_model ON probe_events (model_id);
 CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_type TEXT NOT NULL, source_uri TEXT, last_seen TEXT NOT NULL);
@@ -162,6 +163,7 @@ class SQLiteStore:
             for name, definition in {
                 "capability": "TEXT NOT NULL DEFAULT 'availability'",
                 "idempotency_key": "TEXT",
+                "state": "TEXT",
             }.items():
                 if name not in event_columns:
                     conn.execute(f"ALTER TABLE probe_events ADD COLUMN {name} {definition}")
@@ -270,8 +272,8 @@ class SQLiteStore:
                     inserted = conn.execute(
                         """
                         INSERT OR IGNORE INTO probe_events
-                            (model_id, tier, status_code, latency_ms, ok, error, created_at, capability, idempotency_key)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            (model_id, tier, status_code, latency_ms, ok, error, created_at, capability, idempotency_key, state)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             event.model_id,
@@ -285,6 +287,7 @@ class SQLiteStore:
                             event.idempotency_key or __import__("hashlib").sha256(
                                 f"{event.model_id}|{event.tier}|{event.capability}|{event.status_code}|{event.created_at.isoformat()}".encode()
                             ).hexdigest(),
+                            event.state.value if event.state else None,
                         ),
                     )
                     if inserted.rowcount and event.status_code in (401, 403, 429):
@@ -418,7 +421,7 @@ class SQLiteStore:
             return []
         try:
             rows = conn.execute(
-                "SELECT tier, status_code, latency_ms, ok, error, capability, idempotency_key, created_at "
+                "SELECT tier, status_code, latency_ms, ok, error, capability, idempotency_key, created_at, state "
                 "FROM probe_events WHERE model_id = ? AND created_at >= ? ORDER BY created_at",
                 (model_id, cutoff),
             ).fetchall()
@@ -430,6 +433,7 @@ class SQLiteStore:
                 latency_ms=row[2], ok=bool(row[3]), error=row[4],
                 capability=row[5], idempotency_key=row[6],
                 created_at=_parse(row[7]) or _utcnow(),
+                state=ModelState(row[8]) if row[8] else None,
             )
             for row in rows
         ]
@@ -492,7 +496,7 @@ class SQLiteStore:
             return []
         try:
             rows = conn.execute(
-                "SELECT tier, capability, status_code, latency_ms, ok, error, created_at "
+                "SELECT tier, capability, status_code, latency_ms, ok, error, created_at, state "
                 "FROM probe_events WHERE model_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
                 (model_id, max(0, limit)),
             ).fetchall()
@@ -502,7 +506,7 @@ class SQLiteStore:
             {
                 "tier": row[0], "capability": row[1], "status_code": row[2],
                 "latency_ms": row[3], "ok": bool(row[4]),
-                "error": redact_secrets(row[5]), "created_at": row[6],
+                "error": redact_secrets(row[5]), "created_at": row[6], "state": row[7],
             }
             for row in rows
         ]
