@@ -112,6 +112,8 @@ def _cmd_sync(args: argparse.Namespace, store: SQLiteStore) -> int:
             state = ModelState.NOT_DEPLOYED
         else:
             state = ModelState.NOT_TESTED
+        source_uri = model.source_uri or args.catalog_url or "local://unspecified"
+        source_id = store.record_source(model.source, source_uri)
         store.upsert_model(
             model.model_id,
             model.category or classify_category(model.model_id),
@@ -119,6 +121,10 @@ def _cmd_sync(args: argparse.Namespace, store: SQLiteStore) -> int:
             state,
             modality=str(model.modality),
             execution_mode=str(model.execution_mode),
+            provider=args.provider,
+            source_type=model.source,
+            source_uri=source_uri,
+            source_id=source_id,
         )
     reconciliation = store.reconcile_sync({model.model_id for model in models})
     _print({
