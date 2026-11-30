@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from math import exp, log
 
+from ..domain.enums import ModelState
 from ..domain.schemas import ProbeEvent
 
 EXCLUDED_STATUS_CODES = frozenset({429, 401, 403})
@@ -17,6 +18,14 @@ MINIMUM_SAMPLE_SIZE = 3
 def _score(event: ProbeEvent) -> float | None:
     """Map technical outcomes to reliability without penalizing account limits."""
     if event.status_code in EXCLUDED_STATUS_CODES:
+        return None
+    if event.state is ModelState.AVAILABLE:
+        return 1.0
+    if event.state is ModelState.DEGRADED:
+        return 0.5
+    if event.state in (ModelState.UNAVAILABLE, ModelState.RETIRED, ModelState.NOT_DEPLOYED):
+        return 0.0
+    if event.state in (ModelState.AUTH_REQUIRED, ModelState.RATE_LIMITED, ModelState.UNSUPPORTED_TEST):
         return None
     if event.status_code is not None and 200 <= event.status_code < 300 and event.ok:
         if event.latency_ms is not None and event.latency_ms > LATENCY_DEGRADED_MS:
