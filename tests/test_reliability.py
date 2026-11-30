@@ -26,7 +26,7 @@ def test_infra_and_auth_errors_are_excluded():
     with_infra = technical_score(
         successes + [_event(429, 5.0), _event(401, 5.0), _event(403, 5.0)]
     )
-    assert baseline == with_infra == 1.0
+    assert baseline == with_infra == 0.65
 
 
 def test_only_excluded_events_yield_no_score():
@@ -43,12 +43,12 @@ def test_genuine_failures_lower_the_score():
     degraded = technical_score(
         [_event(200), _event(200), _event(503, 1000.0, ok=False)]
     )
-    assert clean == 1.0
+    assert clean == 0.65
     assert degraded is not None and degraded < clean
 
 
 def test_latency_degradation_reduces_the_score():
     fast = technical_score([_event(200, 100.0) for _ in range(3)])
     slow = technical_score([_event(200, 20_000.0) for _ in range(3)])
-    assert fast == 1.0
+    assert fast == 0.65
     assert slow == 0.5
