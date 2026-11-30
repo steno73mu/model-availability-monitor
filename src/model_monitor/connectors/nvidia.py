@@ -282,6 +282,18 @@ class NVIDIAConnector:
                 try:
                     payload = response.json()
                     ok = isinstance(payload, (dict, list)) and bool(payload)
+                    if ok and capability == "json_mode":
+                        try:
+                            content = payload["choices"][0]["message"]["content"]
+                            json.loads(content)
+                        except (KeyError, IndexError, TypeError, ValueError):
+                            ok = False
+                    elif ok and capability == "tool_calling":
+                        try:
+                            tool_calls = payload["choices"][0]["message"].get("tool_calls")
+                            ok = isinstance(tool_calls, list) and bool(tool_calls)
+                        except (KeyError, IndexError, TypeError):
+                            ok = False
                 except ValueError:
                     ok = False
             retry_after = response.headers.get("Retry-After")
