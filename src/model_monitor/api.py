@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -26,8 +27,16 @@ class ProbeRequest(BaseModel):
 
 
 def create_app(*, store: SQLiteStore | None = None) -> FastAPI:
-    """Build an API app. Inject a store for tests or use MODEL_MONITOR_DB."""
+    """Build an API app and initialize its registry when the server starts."""
     registry = store or SQLiteStore(Path(DEFAULT_DB))
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        # The API must be usable on first launch, before the first CLI sync.
+        # Schema creation is additive/idempotent and leaves existing evidence intact.
+        registry.init_schema()
+        yield
+
     app = FastAPI(
         title="Model Availability Monitor API",
         version="1.2.1",
@@ -35,6 +44,7 @@ def create_app(*, store: SQLiteStore | None = None) -> FastAPI:
             "Hermes-facing API for model availability and capability evidence. "
             "Reads are local and read-only; remote probes require online=true."
         ),
+        lifespan=lifespan,
     )
     app.state.store = registry
 
