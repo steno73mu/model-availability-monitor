@@ -209,7 +209,7 @@ class NVIDIAConnector:
                 except ValueError:
                     try:
                         retry_at = parsedate_to_datetime(retry_after)
-                        retry_after_seconds = max(0.0, (retry_at - time.time()).total_seconds())
+                        retry_after_seconds = max(0.0, retry_at.timestamp() - time.time())
                     except (TypeError, ValueError, OverflowError):
                         retry_after_seconds = None
             return ProbeEvent(
