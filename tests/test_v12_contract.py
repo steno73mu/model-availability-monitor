@@ -18,5 +18,17 @@ def test_state_transition_transient_error_degrades_existing_model():
  event=ProbeEvent(model_id="x",tier=1,status_code=503,ok=False)
  assert classify(event,previous=ModelState.AVAILABLE)==ModelState.DEGRADED
 
-def test_http_410_not_deployed():
- assert classify(ProbeEvent(model_id="x",tier=1,status_code=410,ok=False))==ModelState.NOT_DEPLOYED
+def test_http_410_retires_model():
+ assert classify(ProbeEvent(model_id="x",tier=1,status_code=410,ok=False))==ModelState.RETIRED
+
+def test_first_transient_failure_for_known_good_model_degrades():
+ event=ProbeEvent(model_id="x",tier=1,status_code=503,ok=False)
+ assert classify(event,previous=ModelState.AVAILABLE,consecutive_failures=0)==ModelState.DEGRADED
+
+def test_second_consecutive_transient_failure_marks_unavailable():
+ event=ProbeEvent(model_id="x",tier=1,status_code=503,ok=False)
+ assert classify(event,previous=ModelState.DEGRADED,consecutive_failures=1)==ModelState.UNAVAILABLE
+
+def test_first_transient_failure_for_never_available_model_is_unavailable():
+ event=ProbeEvent(model_id="x",tier=1,status_code=503,ok=False)
+ assert classify(event,previous=ModelState.NOT_TESTED,consecutive_failures=0)==ModelState.UNAVAILABLE
