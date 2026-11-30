@@ -91,3 +91,17 @@ def test_probe_error_secrets_are_redacted_before_database_persistence(store):
         conn.close()
     assert "super-secret-token-value" not in stored
     assert "[REDACTED]" in stored
+
+def test_discovery_source_provenance_round_trips(store):
+    source_uri = "https://build.nvidia.com/api/catalog"
+    source_id = store.record_source("catalog", source_uri)
+    store.upsert_model(
+        "nvidia/catalog-model", "llm_chat", "openai_chat_v1", ModelState.NOT_TESTED,
+        provider="nvidia-build", source_type="catalog",
+        source_uri=source_uri, source_id=source_id,
+    )
+    record = store.get_model("nvidia/catalog-model")
+    assert record.provider == "nvidia-build"
+    assert record.source_type == "catalog"
+    assert record.source_uri == source_uri
+    assert record.source_id == source_id
