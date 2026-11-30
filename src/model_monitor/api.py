@@ -115,4 +115,11 @@ def create_app(*, store: SQLiteStore | None = None) -> FastAPI:
     return app
 
 
+def run() -> None:
+    """Run the API server using Uvicorn."""
+    import uvicorn
+
+    uvicorn.run("model_monitor.api:app", host="127.0.0.1", port=8765)
+
+
 app = create_app()
