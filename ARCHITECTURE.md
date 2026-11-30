@@ -3,56 +3,38 @@
 ```
 src/model_monitor/
 ├── domain/
-│   ├── enums.py          # ModelState, EvidenceStatus (schema_version "1.2")
-│   └── schemas.py        # pydantic models: DiscoveredModel, ProbeEvent, ModelRecord, Recommendation
+│   ├── enums.py          # states, modalities, execution modes, protocols, evidence vocabularies
+│   └── schemas.py        # Pydantic discovery, probe, record, and recommendation contracts
 ├── security/
-│   └── sanitizer.py      # require_online_authorization() guard + redact_secrets()
+│   └── sanitizer.py      # explicit online authorization and credential redaction
 ├── storage/
-│   └── sqlite_store.py   # WAL store; query/recommend open mode=ro via URI
+│   └── sqlite_store.py   # SQLite WAL, additive migrations, provenance, history, read-only queries
 ├── connectors/
-│   └── nvidia.py         # Tier 0 discovery (/v1/models + catalog), classifier, Tier 1/2 probes
+│   └── nvidia.py         # /v1/models, optional Build catalog URL, JSON manifests, probe adapters
 ├── engine/
-│   ├── state_machine.py  # probe outcome -> ModelState
-│   ├── reliability.py    # technical_score (429 and 401/403 excluded)
-│   ├── prober.py         # budget + deduplication + persistence
-│   └── recommender.py    # evidence_status FRESH | STALE_OR_EMPTY, config_modified: false
-└── cli.py                # sync/probe (both --online), query, inspect, recommend
+│   ├── state_machine.py  # state transition rules and latency thresholds
+│   ├── reliability.py    # 14-day weighted score, exclusions, sample confidence
+│   ├── prober.py         # budget, TTL, retry suppression, persistence, Tier 2 gating
+│   └── recommender.py    # evidence-filtered advisory ranking
+└── cli.py                # sync/probe/query/inspect/recommend
 ```
 
 ## Data flow
 
-1. **Discovery (Tier 0)** — `connectors.nvidia.NVIDIAConnector.discover(online=True)`
-   lists `GET /v1/models` and optionally merges a static catalog. Endpoint models
-   enter as `NOT_TESTED`; catalog-only models enter as `NOT_LISTED`.
-2. **Classification** — `classify_category()` / `classify_protocol()` derive
-   (category, protocol) from the model id (chat, embeddings, image, vision,
-   safety, rerank, speech, perception), which decides which probe endpoint is used.
-3. **Probing (Tier 1/2)** — `engine.prober.Prober.run()` probes each candidate:
-   Tier 1 is a minimal request (`max_tokens=1`, or one embedding), Tier 2 is a
-   fuller request. The run enforces a time budget and skips models probed within
-   the freshness window (deduplication).
-4. **State mapping** — `engine.state_machine.classify()` maps each probe event to a
-   `ModelState`: `200` → `AVAILABLE`/`DEGRADED` (latency threshold), `429` →
-   `RATE_LIMITED`, `401/403` → `AUTH_REQUIRED`, `404/410` → `NOT_DEPLOYED`,
-   `400` → `UNSUPPORTED_TEST`, `5xx`/transport errors → `UNAVAILABLE`.
-5. **Scoring** — `engine.reliability.technical_score()` averages a latency-derived
-   quality over events; `429` and `401/403` are infrastructure/authorization
-   signals and are **excluded** from the score (they change the state, not the
-   capability score).
-6. **Storage** — `storage.sqlite_store.SQLiteStore` (WAL) records events, states,
-   scores and `last_probe_at`. `query()` / `recommend()` open the database
-   read-only (`file:...?mode=ro`).
-7. **Recommendation** — `engine.recommender.Recommender.recommend()` ranks fresh
-   candidates by state priority and score, and reports
-   `evidence_status: FRESH | STALE_OR_EMPTY` plus `config_modified: false`.
-   It never writes anything — not the database, not any configuration file.
+1. **Discovery:** `sync --online` retrieves the configured NVIDIA `/v1/models` gateway list. An operator may add a Build catalog URL and/or local JSON manifests. Model source, source URI, modality, execution mode, and protocol are persisted.
+2. **Classification:** every model maps to one of 16 modalities, one of five execution modes, and one of eight protocol families. Non-MVP protocols remain visible and are not falsely reported as tested.
+3. **Probing:** Tier 1 supports chat/reasoning, embeddings, and reranking. Tier 2 JSON-mode and tool-calling checks require explicit opt-in. Probing enforces a time budget, six-hour TTL, deduplication, cooldown, and auth suppression.
+4. **State mapping:** valid 2xx responses are AVAILABLE or DEGRADED based on absolute and p95-relative latency. A transient error degrades a previously working model once; a second consecutive error marks it UNAVAILABLE. 429 and 401/403 are separate account-access events. 410 retires a model; downloadable NIM 404 maps to NOT_DEPLOYED.
+5. **Reconciliation:** models missing from three consecutive syncs become RETIRED. A reappearing model returns to NOT_TESTED.
+6. **Scoring:** reliability uses a 14-day rolling window and five-day half-life. 429/401/403 are excluded. Fewer than three technical observations yield no score; low sample counts shrink toward 0.5.
+7. **Storage:** SQLite WAL stores provenance, migrations, probe events, idempotency keys, state streaks, capability evidence, and access events. Consultive reads use `mode=ro`.
+8. **Recommendation:** task, required verified capabilities, latency, and evidence age can filter recommendations. Reports are advisory only and never modify runtime configuration.
 
-## Failure handling
+## Security boundary
 
-| Condition                     | Behavior                                            |
-| ----------------------------- | --------------------------------------------------- |
-| remote call without `--online`| `OnlineAuthorizationError` before any socket opens  |
-| secret in output text         | redacted (`nvapi-*`, `Bearer ...`)                  |
-| probe budget exceeded         | probe loop stops; collected events are persisted    |
-| model probed recently         | skipped (deduplication)                             |
-| database missing/empty        | `recommend` → `STALE_OR_EMPTY`                      |
+- Remote operations are denied unless the operator passes `--online`.
+- API credentials come from environment variables and are redacted before output and persistence.
+- The monitor never reads or writes Hermes, Claude Code, OpenCode, Codex, or other runtime configuration.
+- Python socket blocking and SQLite read-only mode are defense-in-depth. They are not a hardened OS network sandbox; strict isolation must be supplied by the deployment environment.
+
+See [implementation status](docs/IMPLEMENTATION_STATUS.md) for known limits.

@@ -33,3 +33,9 @@ def test_error_text_from_probe_is_redacted():
     redacted = redact_secrets(error)
     assert "nvapi-TopSecret12345" not in redacted
     assert "TopSecret" not in redacted
+
+def test_secret_query_parameters_are_redacted():
+    redacted = redact_secrets("https://example.invalid/api?token=superSecretValue&model=demo")
+    assert "superSecretValue" not in redacted
+    assert "token=[REDACTED]" in redacted
+    assert "model=demo" in redacted
