@@ -155,6 +155,7 @@ class NVIDIAConnector:
                     model_id=model_id, source="endpoint", category=modality,
                     modality=modality, protocol=classify_protocol(modality),
                     execution_mode=_execution_mode(item.get("execution_mode"), "hosted_serverless"),
+                    source_uri=os.environ.get("NVIDIA_MODELS_URL", self.base_url + "/v1/models"),
                     metadata={k: v for k, v in item.items() if k != "id"},
                 )
         catalog_items = list(catalog or [])
