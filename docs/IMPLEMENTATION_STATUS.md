@@ -16,11 +16,11 @@
 - CI matrix for Python 3.11, 3.12, and 3.13.
 - Separate FastAPI adapter for health, registry, model history, and explicitly authorized Tier 1 probes; startup initializes the SQLite schema additively.
 - Provider model IDs containing slashes are supported by detail/history API routes.
-- Provider HTTP 410 is classified as `RETIRED`; HTTP 404 is classified as `UNAVAILABLE` for hosted models or `NOT_DEPLOYED` for downloadable NIMs. This remains distinct from an API-level 404 for a model absent from the local registry.
+- Provider HTTP 410 is classified as `RETIRED`; HTTP 404 is classified as `UNAVAILABLE` for hosted models or `NOT_DEPLOYED` for downloadable NIMs. Provider HTTP status takes precedence over provider-controlled error wording. This remains distinct from an API-level 404 for a model absent from the local registry.
 
 ## API integration status
 
-The API adapter is implemented as a separate layer; the CLI core remains the source of discovery and probe logic. Run `model-monitor sync --online` to populate the shared SQLite registry, then start `model-monitor-api`. Hermes can use the loopback HTTP endpoints documented in [API.md](API.md). Automated regression tests cover first-start schema initialization, slash-containing provider IDs, and provider 404/410 outcomes. The latest PR CI run passed on Python 3.11, 3.12, and 3.13 (72 tests reported on Python 3.12). Self-hosted execution is a separate trusted-push check and is not exercised by pull-request runs.
+The API adapter is implemented as a separate layer; the CLI core remains the source of discovery and probe logic. Run `model-monitor sync --online` to populate the shared SQLite registry, then start `model-monitor-api`. Hermes can use the loopback HTTP endpoints documented in [API.md](API.md). Automated regression tests cover first-start schema initialization, slash-containing provider IDs, and provider 404/410 outcomes. The latest PR CI run passed on Python 3.11, 3.12, and 3.13 (73 tests reported on Python 3.12). Self-hosted execution is a separate trusted-push check and is not exercised by pull-request runs.
 
 ## Remaining hardening / known limits
 
