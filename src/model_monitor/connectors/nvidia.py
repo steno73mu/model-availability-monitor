@@ -142,7 +142,7 @@ class NVIDIAConnector:
                     "temperature": 0,
                 },
             )
-        if protocol == "embeddings-api":
+        if protocol in ("embeddings-api", "openai-embeddings"):
             return ("/v1/embeddings", {"model": model_id, "input": "ping" * (1 if tier == 1 else 4)})
         if protocol == "image-generation-api":
             return ("/v1/images/generations", {"model": model_id, "prompt": "ping", "n": 1})
