@@ -16,3 +16,14 @@ def test_empty_sqlite_file_returns_four(tmp_path):
     db = tmp_path / "empty.sqlite"
     db.touch()
     assert main(["--db", str(db), "query"]) == 4
+
+def test_tier2_requires_explicit_capability_before_db_creation(tmp_path):
+    db = tmp_path / "invalid-tier2.sqlite"
+    assert main(["--db", str(db), "probe", "--online", "--tier", "2"]) == 2
+    assert not db.exists()
+
+
+def test_invalid_recommendation_age_does_not_initialize_db(tmp_path):
+    db = tmp_path / "invalid-age.sqlite"
+    assert main(["--db", str(db), "recommend", "--max-age-hours", "0"]) == 2
+    assert not db.exists()
