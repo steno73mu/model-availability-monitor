@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from ..connectors.nvidia import classify_category
 from ..domain.enums import ModelState
 from ..domain.schemas import DiscoveredModel, ProbeEvent
-from .reliability import technical_score
+from .reliability import weighted_score
 from .state_machine import classify
 
 
@@ -104,6 +104,7 @@ class Prober:
         cooldowns: dict[str, datetime | None] = {}
         auth_blocks: dict[str, datetime | None] = {}
         access_statuses: dict[str, str] = {}
+        confidences: dict[str, str] = {}
         now = datetime.now(timezone.utc)
 
         for model_id, items in grouped.items():
@@ -136,7 +137,10 @@ class Prober:
                     failures += 1
             states[model_id] = final_state
             failure_counts[model_id] = failures
-            scores[model_id] = technical_score(items)
+            historical = self.store.recent_probe_events(model_id)
+            score, _, confidence = weighted_score(historical + items)
+            scores[model_id] = score
+            confidences[model_id] = confidence
 
         self.store.record_probe_events(
             events,
@@ -146,4 +150,17 @@ class Prober:
             cooldowns=cooldowns,
             auth_blocks=auth_blocks,
             access_statuses=access_statuses,
+            confidences=confidences,
         )
+        for event in events:
+            if event.capability == "availability":
+                continue
+            if event.ok and event.status_code is not None and 200 <= event.status_code < 300:
+                status = "VERIFIED"
+            elif event.error and "unsupported" in event.error.lower():
+                status = "VERIFIED_UNSUPPORTED"
+            else:
+                status = "UNKNOWN"
+            self.store.record_capability(
+                event.model_id, event.capability, status, event.error
+            )
