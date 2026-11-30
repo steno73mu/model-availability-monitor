@@ -53,6 +53,10 @@ class ModelRecord(BaseModel):
     """A model row and its current evidence summary."""
 
     model_id: str
+    provider: str = "nvidia-build"
+    source_type: str | None = None
+    source_uri: str | None = None
+    source_id: str | None = None
     category: str | None = None
     protocol: str | None = None
     modality: str = Modality.LLM_CHAT.value
