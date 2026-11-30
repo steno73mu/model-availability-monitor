@@ -26,7 +26,15 @@ CREATE TABLE IF NOT EXISTS models (
     technical_score   REAL,
     last_probe_at     TEXT,
     detail            TEXT,
-    updated_at        TEXT NOT NULL
+    updated_at        TEXT NOT NULL,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    cooldown_until TEXT,
+    auth_blocked_until TEXT,
+    missing_syncs INTEGER NOT NULL DEFAULT 0,
+    execution_mode TEXT NOT NULL DEFAULT 'unknown',
+    modality TEXT NOT NULL DEFAULT 'llm_chat',
+    confidence TEXT NOT NULL DEFAULT 'UNKNOWN',
+    access_status TEXT NOT NULL DEFAULT 'UNKNOWN'
 );
 CREATE TABLE IF NOT EXISTS probe_events (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -36,7 +44,9 @@ CREATE TABLE IF NOT EXISTS probe_events (
     latency_ms   REAL,
     ok           INTEGER NOT NULL,
     error        TEXT,
-    created_at   TEXT NOT NULL
+    created_at   TEXT NOT NULL,
+    capability TEXT NOT NULL DEFAULT 'availability',
+    idempotency_key TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_probe_events_model ON probe_events (model_id);
 CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_type TEXT NOT NULL, source_uri TEXT, last_seen TEXT NOT NULL);
@@ -105,10 +115,66 @@ class SQLiteStore:
         conn = self.connect()
         try:
             conn.executescript(_SCHEMA)
-            conn.execute("INSERT OR IGNORE INTO migrations(version,applied_at) VALUES(1,?)",( _iso(_utcnow()),))
+            # Additive, idempotent migration for databases created by early
+            # v1.2 previews. Never drop or rewrite existing evidence.
+            model_columns = {row[1] for row in conn.execute("PRAGMA table_info(models)")}
+            model_additions = {
+                "consecutive_failures": "INTEGER NOT NULL DEFAULT 0",
+                "cooldown_until": "TEXT",
+                "auth_blocked_until": "TEXT",
+                "missing_syncs": "INTEGER NOT NULL DEFAULT 0",
+                "execution_mode": "TEXT NOT NULL DEFAULT 'unknown'",
+                "modality": "TEXT NOT NULL DEFAULT 'llm_chat'",
+                "confidence": "TEXT NOT NULL DEFAULT 'UNKNOWN'",
+                "access_status": "TEXT NOT NULL DEFAULT 'UNKNOWN'",
+            }
+            for name, definition in model_additions.items():
+                if name not in model_columns:
+                    conn.execute(f"ALTER TABLE models ADD COLUMN {name} {definition}")
+            event_columns = {row[1] for row in conn.execute("PRAGMA table_info(probe_events)")}
+            for name, definition in {
+                "capability": "TEXT NOT NULL DEFAULT 'availability'",
+                "idempotency_key": "TEXT",
+            }.items():
+                if name not in event_columns:
+                    conn.execute(f"ALTER TABLE probe_events ADD COLUMN {name} {definition}")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_probe_events_idempotency ON probe_events(idempotency_key)")
+            conn.execute("INSERT OR IGNORE INTO migrations(version,applied_at) VALUES(1,?)", (_iso(_utcnow()),))
+            conn.execute("INSERT OR IGNORE INTO migrations(version,applied_at) VALUES(2,?)", (_iso(_utcnow()),))
             conn.commit()
         finally:
             conn.close()
+
+    def probe_context(self, model_id: str) -> dict[str, object]:
+        """Return persisted transition context and a rolling p95 latency baseline."""
+        try:
+            conn = self.connect(readonly=True)
+        except sqlite3.OperationalError:
+            return {}
+        try:
+            row = conn.execute(
+                "SELECT state, consecutive_failures, cooldown_until, auth_blocked_until, execution_mode "
+                "FROM models WHERE model_id = ?", (model_id,)
+            ).fetchone()
+            if row is None:
+                return {}
+            cutoff = _iso(_utcnow() - timedelta(days=14))
+            latencies = [float(item[0]) for item in conn.execute(
+                "SELECT latency_ms FROM probe_events WHERE model_id = ? AND ok = 1 "
+                "AND latency_ms IS NOT NULL AND created_at >= ? ORDER BY latency_ms",
+                (model_id, cutoff),
+            ).fetchall()]
+        finally:
+            conn.close()
+        p95 = latencies[min(len(latencies) - 1, int(0.95 * len(latencies)))] if latencies else None
+        return {
+            "state": row[0],
+            "consecutive_failures": int(row[1] or 0),
+            "cooldown_until": _parse(row[2]),
+            "auth_blocked_until": _parse(row[3]),
+            "execution_mode": row[4],
+            "p95_latency_ms": p95,
+        }
 
     # ----------------------------------------------------------------- writer
     def upsert_model(
@@ -144,6 +210,11 @@ class SQLiteStore:
         events: list[ProbeEvent],
         states: dict[str, ModelState],
         scores: dict[str, float | None],
+        *,
+        failure_counts: dict[str, int] | None = None,
+        cooldowns: dict[str, datetime | None] | None = None,
+        auth_blocks: dict[str, datetime | None] | None = None,
+        access_statuses: dict[str, str] | None = None,
     ) -> None:
         """Persist probe events and the derived state/score per model."""
         if not events:
@@ -155,9 +226,9 @@ class SQLiteStore:
                 for event in events:
                     conn.execute(
                         """
-                        INSERT INTO probe_events
-                            (model_id, tier, status_code, latency_ms, ok, error, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        INSERT OR IGNORE INTO probe_events
+                            (model_id, tier, status_code, latency_ms, ok, error, created_at, capability, idempotency_key)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             event.model_id,
@@ -166,7 +237,11 @@ class SQLiteStore:
                             event.latency_ms,
                             int(event.ok),
                             event.error,
-                            now,
+                            _iso(event.created_at),
+                            event.capability,
+                            event.idempotency_key or __import__("hashlib").sha256(
+                                f"{event.model_id}|{event.tier}|{event.capability}|{event.status_code}|{event.created_at.isoformat()}".encode()
+                            ).hexdigest(),
                         ),
                     )
                 for model_id, state in states.items():
@@ -179,7 +254,11 @@ class SQLiteStore:
                             state           = excluded.state,
                             technical_score = excluded.technical_score,
                             last_probe_at   = excluded.last_probe_at,
-                            updated_at      = excluded.updated_at
+                            updated_at      = excluded.updated_at,
+                            consecutive_failures = COALESCE(?, models.consecutive_failures),
+                            cooldown_until = COALESCE(?, models.cooldown_until),
+                            auth_blocked_until = COALESCE(?, models.auth_blocked_until),
+                            access_status = COALESCE(?, models.access_status)
                         """,
                         (
                             model_id,
@@ -187,6 +266,10 @@ class SQLiteStore:
                             scores.get(model_id),
                             now,
                             now,
+                            (failure_counts or {}).get(model_id),
+                            _iso((cooldowns or {})[model_id]) if model_id in (cooldowns or {}) and (cooldowns or {})[model_id] else None,
+                            _iso((auth_blocks or {})[model_id]) if model_id in (auth_blocks or {}) and (auth_blocks or {})[model_id] else None,
+                            (access_statuses or {}).get(model_id),
                         ),
                     )
         finally:
