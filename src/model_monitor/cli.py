@@ -120,6 +120,7 @@ def _cmd_sync(args: argparse.Namespace, store: SQLiteStore) -> int:
             modality=str(model.modality),
             execution_mode=str(model.execution_mode),
         )
+    reconciliation = store.reconcile_sync({model.model_id for model in models})
     _print({
         "command": "sync",
         "provider": args.provider,
@@ -127,6 +128,8 @@ def _cmd_sync(args: argparse.Namespace, store: SQLiteStore) -> int:
         "endpoint_models": sum(model.source == "endpoint" for model in models),
         "catalog_only_models": sum(model.source == "catalog" for model in models),
         "manifest_models": sum(model.source == "manifest" for model in models),
+        "retired_after_missing_syncs": reconciliation["retired"],
+        "reappeared_models": reconciliation["reappeared"],
         "schema_version": SCHEMA_VERSION,
     })
     return EXIT_OK
