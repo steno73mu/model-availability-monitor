@@ -10,3 +10,9 @@ def test_query_without_registry_returns_four(tmp_path):
 def test_inspect_missing_model_returns_two(tmp_path):
  p=tmp_path/"ready.db";s=SQLiteStore(p);s.init_schema();s.upsert_model("known/model","chat","openai-chat-completions",ModelState.NOT_TESTED)
  assert main(["--db",str(p),"inspect","unknown/model"])==2
+
+
+def test_empty_sqlite_file_returns_four(tmp_path):
+    db = tmp_path / "empty.sqlite"
+    db.touch()
+    assert main(["--db", str(db), "query"]) == 4
