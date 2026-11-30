@@ -73,7 +73,8 @@ class Prober:
             seen.add(model.model_id)
             category = model.category or classify_category(model.model_id)
             event = self.connector.probe(
-                model.model_id, category=category, online=online, tier=tier
+                model.model_id, category=category, online=online, tier=tier,
+                capability=capability,
             )
             event.capability = capability
             events.append(event)
@@ -83,7 +84,8 @@ class Prober:
                 and time.monotonic() - start < self.budget_seconds
             ):
                 deeper = self.connector.probe(
-                    model.model_id, category=category, online=online, tier=2
+                    model.model_id, category=category, online=online, tier=2,
+                    capability=capability,
                 )
                 deeper.capability = capability
                 events.append(deeper)
