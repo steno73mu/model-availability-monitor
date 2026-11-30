@@ -17,7 +17,10 @@ def classify(
     execution_mode: ExecutionMode | str = ExecutionMode.UNKNOWN,
 ) -> ModelState:
     """Classify a probe without conflating account limits with model failures."""
-    if event.error and "unsupported" in event.error.lower():
+    # Connector-generated unsupported-protocol events have no HTTP status.
+    # A real provider response must be classified by its status code first:
+    # error text is provider-controlled and may itself contain "unsupported".
+    if event.status_code is None and event.error and "unsupported" in event.error.lower():
         return ModelState.UNSUPPORTED_TEST
 
     if event.status_code is None:
