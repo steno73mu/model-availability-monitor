@@ -52,3 +52,16 @@ def test_latency_degradation_reduces_the_score():
     slow = technical_score([_event(200, 20_000.0) for _ in range(3)])
     assert fast == 0.65
     assert slow == 0.5
+
+def test_classified_degraded_state_contributes_half_credit():
+    from model_monitor.domain.enums import ModelState
+    events = [
+        _event(200),
+        _event(200),
+        _event(200),
+    ]
+    events[0].state = ModelState.DEGRADED
+    events[1].state = ModelState.AVAILABLE
+    events[2].state = ModelState.AVAILABLE
+    score = technical_score(events)
+    assert score == 0.6
