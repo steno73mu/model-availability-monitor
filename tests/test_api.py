@@ -34,6 +34,30 @@ def test_fresh_app_initializes_empty_registry(tmp_path):
     assert response.json() == {"count": 0, "models": []}
 
 
+def test_model_detail_accepts_provider_ids_with_slashes(tmp_path):
+    client = make_client(tmp_path)
+    store = client.app.state.store
+    store.upsert_model(
+        "nvidia/test-model", "llm_chat", "openai_chat_v1", ModelState.NOT_TESTED
+    )
+
+    response = client.get("/models/nvidia/test-model")
+    assert response.status_code == 200
+    assert response.json()["model_id"] == "nvidia/test-model"
+
+
+def test_model_history_accepts_provider_ids_with_slashes(tmp_path):
+    client = make_client(tmp_path)
+    store = client.app.state.store
+    store.upsert_model(
+        "nvidia/test-model", "llm_chat", "openai_chat_v1", ModelState.NOT_TESTED
+    )
+
+    response = client.get("/models/nvidia/test-model/history")
+    assert response.status_code == 200
+    assert response.json() == {"model_id": "nvidia/test-model", "events": []}
+
+
 def test_probe_requires_explicit_online_authorization(tmp_path):
     response = make_client(tmp_path).post(
         "/probe", json={"model_id": "meta/llama-3.1-8b-instruct"}
