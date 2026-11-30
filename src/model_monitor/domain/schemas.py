@@ -66,6 +66,7 @@ class ModelRecord(BaseModel):
     schema_version: str = SCHEMA_VERSION
     confidence: str = "UNKNOWN"
     access_status: AccessStatus = AccessStatus.UNKNOWN
+    excluded_account_events: int = Field(default=0, ge=0)
     capabilities: dict[str, CapabilityStatus] = Field(default_factory=dict)
 
 
