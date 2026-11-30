@@ -1,26 +1,36 @@
 # Implementation status — specification v1.2
 
-**Partial implementation. This repository must not yet be described as v1.2-complete.**
+**v1.2 core implementation is present on the draft PR. This is an MVP, not a fully hardened production deployment.**
 
-## Corrected here
-- Check remote authorization before initializing SQLite.
-- Return exit 3 without --online and without creating the database.
-- Keep consultive commands read-only; missing/empty registry returns 4.
-- Return exit 2 when inspect cannot find the requested model.
-- Disable Tier 2 probing by default.
-- Accept HTTP 2xx responses and reject invalid success payloads.
-- Redact NVIDIA keys, Bearer tokens, and common secret URL query parameters.
+## Implemented and covered by tests
 
-## Remaining before full v1.2 conformance
-1. Full 16-modality taxonomy, execution modes, protocol taxonomy, and discovery reconciliation.
-2. NVIDIA Build catalog URL/fixtures and retrieval/genai/OCR manifest discovery.
-3. Explicit chat, reasoning, embeddings, reranking Tier 1 adapters and on-demand JSON-mode/tool-calling Tier 2.
-4. Persistent consecutive-failure transitions, dynamic p95 baseline, Retry-After cooldown, auth retry suppression, and three-sync retirement.
-5. 14-day reliability window, five-day half-life, minimum N, shrinkage, confidence, and separate account access events.
-6. Migrations, idempotency keys, provenance, capability evidence states, and full JSON schema.
-7. Remaining CLI flags and task/capability/latency/age filters.
-8. Process/container network isolation for consultive commands; SQLite mode=ro alone does not block sockets.
-9. Full transition, migration, provider fixture, sanitizer, and filesystem-boundary test coverage.
+- Canonical 16-modality, five-execution-mode, and eight-protocol taxonomies.
+- NVIDIA `/v1/models` discovery, configurable optional catalog URL, and local JSON manifest ingestion.
+- Tier 1 chat/reasoning, embeddings, and reranking probes; Tier 2 JSON-mode and tool-calling probes are opt-in.
+- SQLite WAL, additive idempotent migrations, read-only consultive connections, provenance, capability evidence, access events, and idempotency keys.
+- Persistent state transitions, transient failure streaks, Retry-After cooldowns, 24-hour auth suppression, and retirement after three missing syncs.
+- 14-day reliability window, five-day half-life, 3-observation minimum, LOW/MEDIUM/HIGH confidence, shrinkage, and account-event exclusions.
+- CLI discovery/probe/query/inspect/recommend filters and history output.
+- Secret redaction at output and SQLite persistence boundaries.
+- Advisory-only recommendation contract; no runtime configuration access or modification.
+- CI matrix for Python 3.11, 3.12, and 3.13.
+
+## Remaining hardening / known limits
+
+1. **OS network isolation:** consultive commands use a Python socket guard and SQLite read-only mode. The socket guard is not a security boundary against native extensions or subprocesses. Strict deployments must run the CLI inside an OS/container network namespace.
+2. **NVIDIA Build catalog:** the gateway `/v1/models` path is verified. A stable public catalog-list API was not confirmed from published NVIDIA documentation, so catalog discovery requires an operator-supplied `--catalog-url`; no undocumented URL is hardcoded.
+3. **Manifest format:** local provider manifests currently support JSON only.
+4. **Deployment probing:** downloadable NIM images are classified but are not downloaded or started. They become probeable only when an operator provides a live endpoint.
+5. **Adapter coverage:** non-MVP modalities/protocols remain declared and return `UNSUPPORTED_TEST` until an adapter is implemented.
+6. **No pricing, dashboard, or MCP server:** intentionally outside this CLI MVP.
 
 ## Exit semantics
-A missing or empty registry returns 4. STALE_OR_EMPTY is a successful recommendation result (0) when records exist but none has fresh evidence.
+
+| Exit | Meaning |
+|---:|---|
+| 0 | Successful operation, including `STALE_OR_EMPTY` recommendations |
+| 2 | Invalid argument or model not found |
+| 3 | Remote command attempted without `--online` |
+| 4 | Registry missing or empty |
+
+A missing/empty registry returns 4. Existing records without fresh evidence produce `STALE_OR_EMPTY` and exit 0.
