@@ -74,3 +74,20 @@ def test_model_is_retired_after_three_missing_syncs_and_recovers(store):
     assert store.get_model(model_id).state is ModelState.RETIRED
     assert store.reconcile_sync({model_id})["reappeared"] == 1
     assert store.get_model(model_id).state is ModelState.NOT_TESTED
+
+def test_probe_error_secrets_are_redacted_before_database_persistence(store):
+    model_id = "nvidia/secret-test"
+    secret = "Bearer super-secret-token-value"
+    event = ProbeEvent(
+        model_id=model_id, tier=1, status_code=500, ok=False, error=secret
+    )
+    store.record_probe_events([event], {model_id: ModelState.UNAVAILABLE}, {model_id: None})
+    conn = store.connect(readonly=True)
+    try:
+        stored = conn.execute(
+            "SELECT error FROM probe_events WHERE model_id = ?", (model_id,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert "super-secret-token-value" not in stored
+    assert "[REDACTED]" in stored
