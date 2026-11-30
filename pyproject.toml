@@ -23,6 +23,7 @@ dev = [
 
 [project.scripts]
 model-monitor = "model_monitor.cli:main"
+model-monitor-api = "model_monitor.api:run"
 
 [tool.setuptools.packages.find]
 where = ["src"]
