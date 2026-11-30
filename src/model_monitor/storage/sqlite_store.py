@@ -220,6 +220,7 @@ class SQLiteStore:
         cooldowns: dict[str, datetime | None] | None = None,
         auth_blocks: dict[str, datetime | None] | None = None,
         access_statuses: dict[str, str] | None = None,
+        confidences: dict[str, str] | None = None,
     ) -> None:
         """Persist probe events and the derived state/score per model."""
         if not events:
@@ -249,6 +250,15 @@ class SQLiteStore:
                             ).hexdigest(),
                         ),
                     )
+                    if event.status_code in (401, 403, 429):
+                        conn.execute(
+                            "INSERT INTO access_events(model_id, status, created_at) VALUES (?, ?, ?)",
+                            (
+                                event.model_id,
+                                "THROTTLED" if event.status_code == 429 else "UNAUTHORIZED",
+                                _iso(event.created_at),
+                            ),
+                        )
                 for model_id, state in states.items():
                     conn.execute(
                         """
@@ -263,7 +273,8 @@ class SQLiteStore:
                             consecutive_failures = COALESCE(?, models.consecutive_failures),
                             cooldown_until = COALESCE(?, models.cooldown_until),
                             auth_blocked_until = COALESCE(?, models.auth_blocked_until),
-                            access_status = COALESCE(?, models.access_status)
+                            access_status = COALESCE(?, models.access_status),
+                            confidence = COALESCE(?, models.confidence)
                         """,
                         (
                             model_id,
@@ -275,6 +286,7 @@ class SQLiteStore:
                             _iso((cooldowns or {})[model_id]) if model_id in (cooldowns or {}) and (cooldowns or {})[model_id] else None,
                             _iso((auth_blocks or {})[model_id]) if model_id in (auth_blocks or {}) and (auth_blocks or {})[model_id] else None,
                             (access_statuses or {}).get(model_id),
+                            (confidences or {}).get(model_id),
                         ),
                     )
         finally:
@@ -306,6 +318,9 @@ class SQLiteStore:
                 "SELECT model_id, latency_ms FROM probe_events "
                 "WHERE ok = 1 AND latency_ms IS NOT NULL ORDER BY model_id, latency_ms"
             ).fetchall()
+            access_counts = dict(conn.execute(
+                "SELECT model_id, COUNT(*) FROM access_events GROUP BY model_id"
+            ).fetchall())
         finally:
             conn.close()
 
@@ -330,6 +345,7 @@ class SQLiteStore:
                     execution_mode=row[8] or "unknown",
                     confidence=row[9] or "UNKNOWN",
                     access_status=row[10] or "UNKNOWN",
+                    excluded_account_events=int(access_counts.get(row[0], 0)),
                     capabilities={
                         item[1]: item[2]
                         for item in capability_rows
@@ -351,6 +367,62 @@ class SQLiteStore:
             if record.model_id == model_id:
                 return record
         return None
+
+    def recent_probe_events(self, model_id: str, days: int = 14) -> list[ProbeEvent]:
+        """Load technical evidence in the rolling reliability window."""
+        cutoff = _iso(_utcnow() - timedelta(days=days))
+        try:
+            conn = self.connect(readonly=True)
+        except sqlite3.OperationalError:
+            return []
+        try:
+            rows = conn.execute(
+                "SELECT tier, status_code, latency_ms, ok, error, capability, idempotency_key, created_at "
+                "FROM probe_events WHERE model_id = ? AND created_at >= ? ORDER BY created_at",
+                (model_id, cutoff),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [
+            ProbeEvent(
+                model_id=model_id, tier=row[0], status_code=row[1],
+                latency_ms=row[2], ok=bool(row[3]), error=row[4],
+                capability=row[5], idempotency_key=row[6],
+                created_at=_parse(row[7]) or _utcnow(),
+            )
+            for row in rows
+        ]
+
+    def reconcile_sync(self, present_model_ids: set[str]) -> dict[str, int]:
+        """Retire models after three consecutive provider syncs omit them."""
+        conn = self.connect()
+        retired = reappeared = 0
+        try:
+            with conn:
+                rows = conn.execute("SELECT model_id, state, missing_syncs FROM models").fetchall()
+                for model_id, raw_state, missing_syncs in rows:
+                    if model_id in present_model_ids:
+                        if raw_state == ModelState.RETIRED.value:
+                            reappeared += 1
+                            next_state = ModelState.NOT_TESTED.value
+                        else:
+                            next_state = raw_state
+                        conn.execute(
+                            "UPDATE models SET missing_syncs = 0, state = ?, updated_at = ? WHERE model_id = ?",
+                            (next_state, _iso(_utcnow()), model_id),
+                        )
+                    else:
+                        count = int(missing_syncs or 0) + 1
+                        next_state = ModelState.RETIRED.value if count >= 3 else raw_state
+                        if count >= 3 and raw_state != ModelState.RETIRED.value:
+                            retired += 1
+                        conn.execute(
+                            "UPDATE models SET missing_syncs = ?, state = ?, updated_at = ? WHERE model_id = ?",
+                            (count, next_state, _iso(_utcnow()), model_id),
+                        )
+        finally:
+            conn.close()
+        return {"retired": retired, "reappeared": reappeared}
 
     def record_capability(
         self, model_id: str, capability: str, status: str, evidence: str | None = None
