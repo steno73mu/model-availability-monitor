@@ -40,6 +40,7 @@ class ProbeEvent(BaseModel):
     model_id: str = Field(min_length=1)
     tier: int = Field(ge=1, le=2)
     status_code: int | None = None
+    state: ModelState | None = None
     latency_ms: float | None = Field(default=None, ge=0)
     ok: bool = False
     error: str | None = None
