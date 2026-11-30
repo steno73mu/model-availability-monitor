@@ -28,6 +28,16 @@ DEFAULT_BASE_URL = "https://integrate.api.nvidia.com"
 NVIDIA_CATALOG_URL = os.environ.get("NVIDIA_CATALOG_URL", "https://integrate.api.nvidia.com/v1/models")
 
 LATENCY_DEGRADED_MS = 15_000.0
+_EXECUTION_MODES = {
+    "hosted_serverless", "nim_container_downloadable", "dedicated_endpoint",
+    "async_job_polling", "unknown",
+}
+
+
+def _execution_mode(value: object, default: str = "unknown") -> str:
+    candidate = str(value or default)
+    return candidate if candidate in _EXECUTION_MODES else default
+
 
 # All 16 canonical modalities and their supported protocol families.
 _MODALITY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -144,7 +154,7 @@ class NVIDIAConnector:
                 discovered[model_id] = DiscoveredModel(
                     model_id=model_id, source="endpoint", category=modality,
                     modality=modality, protocol=classify_protocol(modality),
-                    execution_mode=item.get("execution_mode", "hosted_serverless"),
+                    execution_mode=_execution_mode(item.get("execution_mode"), "hosted_serverless"),
                     metadata={k: v for k, v in item.items() if k != "id"},
                 )
         catalog_items = list(catalog or [])
@@ -164,7 +174,7 @@ class NVIDIAConnector:
                 discovered[model_id] = DiscoveredModel(
                     model_id=model_id, source="catalog", category=modality,
                     modality=modality, protocol=classify_protocol(modality),
-                    execution_mode=entry.get("execution_mode", "unknown"),
+                    execution_mode=_execution_mode(entry.get("execution_mode")),
                     source_uri=build_url if catalog_payload else None,
                     metadata={k: v for k, v in entry.items() if k not in {"id", "model_id", "name"}},
                 )
@@ -211,7 +221,7 @@ class NVIDIAConnector:
                         category=modality,
                         modality=modality,
                         protocol=protocol,
-                        execution_mode=entry.get("execution_mode", "unknown"),
+                        execution_mode=_execution_mode(entry.get("execution_mode")),
                         source_uri=str(manifest_file),
                         metadata=safe_metadata,
                     )
