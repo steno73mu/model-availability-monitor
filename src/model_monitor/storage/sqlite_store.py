@@ -184,6 +184,9 @@ class SQLiteStore:
         protocol: str | None,
         state: ModelState,
         detail: str | None = None,
+        *,
+        modality: str = "llm_chat",
+        execution_mode: str = "unknown",
     ) -> None:
         """Insert a model, or refresh its metadata without touching its state."""
         conn = self.connect()
@@ -192,15 +195,17 @@ class SQLiteStore:
                 conn.execute(
                     """
                     INSERT INTO models
-                        (model_id, category, protocol, state, detail, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                        (model_id, category, protocol, state, detail, updated_at, modality, execution_mode)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(model_id) DO UPDATE SET
                         category   = excluded.category,
                         protocol   = excluded.protocol,
                         detail     = excluded.detail,
-                        updated_at = excluded.updated_at
+                        updated_at = excluded.updated_at,
+                        modality = excluded.modality,
+                        execution_mode = excluded.execution_mode
                     """,
-                    (model_id, category, protocol, state.value, detail, _iso(_utcnow())),
+                    (model_id, category, protocol, state.value, detail, _iso(_utcnow()), modality, execution_mode),
                 )
         finally:
             conn.close()
@@ -291,7 +296,15 @@ class SQLiteStore:
         try:
             rows = conn.execute(
                 "SELECT model_id, category, protocol, state, technical_score,"
-                " last_probe_at, detail FROM models ORDER BY model_id"
+                " last_probe_at, detail, modality, execution_mode, confidence, access_status "
+                "FROM models ORDER BY model_id"
+            ).fetchall()
+            capability_rows = conn.execute(
+                "SELECT model_id, capability, status FROM capabilities"
+            ).fetchall()
+            latency_rows = conn.execute(
+                "SELECT model_id, latency_ms FROM probe_events "
+                "WHERE ok = 1 AND latency_ms IS NOT NULL ORDER BY model_id, latency_ms"
             ).fetchall()
         finally:
             conn.close()
@@ -313,6 +326,22 @@ class SQLiteStore:
                     last_probe_at=last_probe_at,
                     evidence_status=_evidence_status(last_probe_at, record_state, window),
                     detail=row[6],
+                    modality=row[7] or "llm_chat",
+                    execution_mode=row[8] or "unknown",
+                    confidence=row[9] or "UNKNOWN",
+                    access_status=row[10] or "UNKNOWN",
+                    capabilities={
+                        item[1]: item[2]
+                        for item in capability_rows
+                        if item[0] == row[0]
+                    },
+                    p50_latency_ms=(
+                        sorted(item[1] for item in latency_rows if item[0] == row[0])[
+                            (sum(1 for item in latency_rows if item[0] == row[0]) - 1) // 2
+                        ]
+                        if any(item[0] == row[0] for item in latency_rows)
+                        else None
+                    ),
                 )
             )
         return records[:limit]
@@ -322,6 +351,49 @@ class SQLiteStore:
             if record.model_id == model_id:
                 return record
         return None
+
+    def record_capability(
+        self, model_id: str, capability: str, status: str, evidence: str | None = None
+    ) -> None:
+        """Persist capability evidence using the v1.2 evidence state vocabulary."""
+        allowed = {"DECLARED", "DOCUMENTED", "VERIFIED", "DECLARED_UNSUPPORTED", "VERIFIED_UNSUPPORTED", "UNKNOWN"}
+        if status not in allowed:
+            raise ValueError(f"invalid capability evidence status: {status}")
+        conn = self.connect()
+        try:
+            with conn:
+                conn.execute(
+                    "INSERT INTO capabilities(model_id, capability, status, evidence, verified_at) "
+                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT(model_id, capability) DO UPDATE SET "
+                    "status=excluded.status, evidence=excluded.evidence, verified_at=excluded.verified_at",
+                    (model_id, capability, status, evidence, _iso(_utcnow()) if status.startswith("VERIFIED") else None),
+                )
+        finally:
+            conn.close()
+
+    def history(self, model_id: str, limit: int = 20) -> list[dict[str, object]]:
+        """Return sanitized probe history for inspect; this is read-only."""
+        try:
+            conn = self.connect(readonly=True)
+        except sqlite3.OperationalError:
+            return []
+        try:
+            rows = conn.execute(
+                "SELECT tier, capability, status_code, latency_ms, ok, error, created_at "
+                "FROM probe_events WHERE model_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+                (model_id, max(0, limit)),
+            ).fetchall()
+        finally:
+            conn.close()
+        from ..security.sanitizer import redact_secrets
+        return [
+            {
+                "tier": row[0], "capability": row[1], "status_code": row[2],
+                "latency_ms": row[3], "ok": bool(row[4]),
+                "error": redact_secrets(row[5]), "created_at": row[6],
+            }
+            for row in rows
+        ]
 
     def last_probe_at(self, model_id: str) -> datetime | None:
         """Read the last probe timestamp for deduplication (read-only)."""
