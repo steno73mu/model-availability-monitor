@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   tests-hosted:
-    name: Tests (GitHub-hosted, PR)
-    if: github.event_name == 'pull_request'
+    name: Tests (GitHub-hosted)
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -30,7 +30,7 @@ jobs:
 
   tests-self-hosted:
     name: Tests (self-hosted, trusted push/manual)
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, Linux, X64]
     strategy:
       fail-fast: false
