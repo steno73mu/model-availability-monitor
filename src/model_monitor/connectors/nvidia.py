@@ -46,6 +46,8 @@ _MODALITY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 _PROTOCOL_BY_MODALITY = {
+    "chat": "openai_chat_v1",
+    "llm-chat": "openai_chat_v1",
     "llm_chat": "openai_chat_v1",
     "reasoning": "openai_chat_v1",
     "coding": "openai_chat_v1",
