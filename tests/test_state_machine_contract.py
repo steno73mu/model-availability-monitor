@@ -16,3 +16,7 @@ def test_http_404_marks_hosted_model_unavailable():
 
 def test_http_404_marks_downloadable_nim_not_deployed():
  assert classify(ProbeEvent(model_id="m", tier=1, status_code=404, ok=False), execution_mode="nim_container_downloadable") is ModelState.NOT_DEPLOYED
+
+def test_http_status_takes_precedence_over_provider_error_wording():
+ assert classify(ProbeEvent(model_id="m", tier=1, status_code=410, ok=False, error="unsupported because model retired")) is ModelState.RETIRED
+ assert classify(ProbeEvent(model_id="m", tier=1, status_code=404, ok=False, error="unsupported model or endpoint")) is ModelState.UNAVAILABLE
