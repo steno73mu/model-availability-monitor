@@ -144,7 +144,7 @@ def _cmd_probe(args: argparse.Namespace, store: SQLiteStore) -> int:
             model_id=record.model_id,
             category=record.category or record.modality,
             modality=record.modality,
-            protocol=record.protocol or classify_protocol(record.modality),
+            protocol=classify_protocol(record.modality or record.category),
             execution_mode=record.execution_mode,
         )
         for record in records
