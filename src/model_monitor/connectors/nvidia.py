@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import time
+from email.utils import parsedate_to_datetime
 from collections.abc import Iterable
 from typing import Any
 
@@ -145,18 +146,29 @@ class NVIDIAConnector:
 
     # ------------------------------------------------------------------ probes
     def _probe_request(
-        self, protocol: str, model_id: str, tier: int
+        self, protocol: str, model_id: str, tier: int, capability: str = "availability"
     ) -> tuple[str, dict[str, Any]] | None:
         if protocol == "openai_chat_v1":
-            return (
-                "/v1/chat/completions",
-                {
-                    "model": model_id,
-                    "messages": [{"role": "user", "content": "ping"}],
-                    "max_tokens": (16 if "reason" in model_id.lower() else 1) if tier == 1 else 64,
-                    "temperature": 0,
-                },
-            )
+            payload: dict[str, Any] = {
+                "model": model_id,
+                "messages": [{"role": "user", "content": "Return the word pong."}],
+                "max_tokens": (16 if "reason" in model_id.lower() else 1) if tier == 1 else 64,
+                "temperature": 0,
+            }
+            if tier >= 2 and capability == "json_mode":
+                payload["messages"] = [{"role": "user", "content": 'Return JSON: {"ok": true}'}]
+                payload["response_format"] = {"type": "json_object"}
+            elif tier >= 2 and capability == "tool_calling":
+                payload["tools"] = [{
+                    "type": "function",
+                    "function": {
+                        "name": "monitor_probe",
+                        "description": "Return a fixed health-check result",
+                        "parameters": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]},
+                    },
+                }]
+                payload["tool_choice"] = "auto"
+            return "/v1/chat/completions", payload
         if protocol == "openai_embeddings_v1":
             return ("/v1/embeddings", {"model": model_id, "input": "ping" if tier == 1 else ["ping", "pong"]})
         if protocol == "nvidia_retrieval_rest":
@@ -164,12 +176,13 @@ class NVIDIAConnector:
         return None  # UNSUPPORTED_TEST
 
     def probe(
-        self, model_id: str, *, category: str | None, online: bool, tier: int = 1
+        self, model_id: str, *, category: str | None, online: bool, tier: int = 1,
+        capability: str = "availability"
     ) -> ProbeEvent:
         """Probe a single model (Tier 1 minimal, Tier 2 fuller)."""
         require_online_authorization(online)
         protocol = classify_protocol(category)
-        request = self._probe_request(protocol, model_id, tier)
+        request = self._probe_request(protocol, model_id, tier, capability)
         if request is None:
             return ProbeEvent(
                 model_id=model_id, tier=tier, status_code=None, latency_ms=None,
@@ -188,6 +201,17 @@ class NVIDIAConnector:
                     ok = isinstance(payload, (dict, list)) and bool(payload)
                 except ValueError:
                     ok = False
+            retry_after = response.headers.get("Retry-After")
+            retry_after_seconds = None
+            if retry_after:
+                try:
+                    retry_after_seconds = max(0.0, float(retry_after))
+                except ValueError:
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        retry_after_seconds = max(0.0, (retry_at - time.time()).total_seconds())
+                    except (TypeError, ValueError, OverflowError):
+                        retry_after_seconds = None
             return ProbeEvent(
                 model_id=model_id,
                 tier=tier,
@@ -195,6 +219,8 @@ class NVIDIAConnector:
                 latency_ms=latency_ms,
                 ok=ok,
                 error=None if ok else redact_secrets(response.text[:200]),
+                retry_after_seconds=retry_after_seconds,
+                capability=capability,
             )
         except httpx.HTTPError as exc:
             latency_ms = round((time.monotonic() - start) * 1000, 2)
