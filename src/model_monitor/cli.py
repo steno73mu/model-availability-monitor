@@ -1,6 +1,6 @@
 """Offline-first CLI."""
 from __future__ import annotations
-import argparse,json,os,sys
+import argparse,json,os,sys,sqlite3
 from pathlib import Path
 from .connectors.nvidia import NVIDIAConnector,classify_category,classify_protocol
 from .domain.enums import ModelState
@@ -52,8 +52,13 @@ def main(argv=None):
  store=SQLiteStore(a.db)
  try:
   if a.command in ("sync","probe"):store.init_schema()
-  elif not Path(a.db).is_file() or not store.query(limit=1):
-   print("error: registry missing or empty; run sync --online first",file=sys.stderr);return 4
+  else:
+   try:
+    initialized = Path(a.db).is_file() and bool(store.query(limit=1))
+   except sqlite3.Error:
+    initialized = False
+   if not initialized:
+    print("error: registry missing or empty; run sync --online first",file=sys.stderr);return 4
   return _HANDLERS[a.command](a,store)
  except OnlineAuthorizationError as e:
   print(redact_secrets(f"error: {e}"),file=sys.stderr);return 3
