@@ -38,7 +38,11 @@ CREATE TABLE IF NOT EXISTS probe_events (
     error        TEXT,
     created_at   TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_probe_events_model ON probe_events (model_id);\nCREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_type TEXT NOT NULL, source_uri TEXT, last_seen TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS capabilities (model_id TEXT NOT NULL, capability TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT, verified_at TEXT, PRIMARY KEY(model_id, capability));\nCREATE TABLE IF NOT EXISTS access_events (id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);\nCREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_probe_events_model ON probe_events (model_id);
+CREATE TABLE IF NOT EXISTS sources (source_id TEXT PRIMARY KEY, source_type TEXT NOT NULL, source_uri TEXT, last_seen TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS capabilities (model_id TEXT NOT NULL, capability TEXT NOT NULL, status TEXT NOT NULL, evidence TEXT, verified_at TEXT, PRIMARY KEY(model_id, capability));
+CREATE TABLE IF NOT EXISTS access_events (id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 """
 
 
@@ -100,7 +104,8 @@ class SQLiteStore:
     def init_schema(self) -> None:
         conn = self.connect()
         try:
-            conn.executescript(_SCHEMA)\n            conn.execute("INSERT OR IGNORE INTO migrations(version,applied_at) VALUES(1,?)",( _iso(_utcnow()),))
+            conn.executescript(_SCHEMA)
+            conn.execute("INSERT OR IGNORE INTO migrations(version,applied_at) VALUES(1,?)",( _iso(_utcnow()),))
             conn.commit()
         finally:
             conn.close()
