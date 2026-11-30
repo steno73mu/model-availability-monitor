@@ -20,7 +20,7 @@
 
 ## API integration status
 
-The API adapter is implemented as a separate layer; the CLI core remains the source of discovery and probe logic. Run `model-monitor sync --online` to populate the shared SQLite registry, then start `model-monitor-api`. Hermes can use the loopback HTTP endpoints documented in [API.md](API.md). Automated regression tests cover first-start schema initialization, slash-containing provider IDs, and provider 404/410 outcomes; the latest branch CI result must be checked before calling this increment verified.
+The API adapter is implemented as a separate layer; the CLI core remains the source of discovery and probe logic. Run `model-monitor sync --online` to populate the shared SQLite registry, then start `model-monitor-api`. Hermes can use the loopback HTTP endpoints documented in [API.md](API.md). Automated regression tests cover first-start schema initialization, slash-containing provider IDs, and provider 404/410 outcomes. The latest PR CI run passed on Python 3.11, 3.12, and 3.13 (72 tests reported on Python 3.12). Self-hosted execution is a separate trusted-push check and is not exercised by pull-request runs.
 
 ## Remaining hardening / known limits
 
