@@ -69,20 +69,23 @@ def create_app(*, store: SQLiteStore | None = None) -> FastAPI:
             "models": [record.model_dump(mode="json") for record in records],
         }
 
-    @app.get("/models/{model_id}", tags=["models"])
-    def get_model(model_id: str) -> dict[str, object]:
-        record = registry.get_model(model_id)
-        if record is None:
-            raise HTTPException(status_code=404, detail="model not found")
-        return record.model_dump(mode="json")
-
-    @app.get("/models/{model_id}/history", tags=["models"])
+    # Provider identifiers commonly contain slashes (for example
+    # "meta/llama-3.1-8b-instruct"). Register the history route first so the
+    # path converter cannot consume its trailing "/history" segment.
+    @app.get("/models/{model_id:path}/history", tags=["models"])
     def model_history(
         model_id: str, limit: int = Query(default=20, ge=0, le=500)
     ) -> dict[str, object]:
         if registry.get_model(model_id) is None:
             raise HTTPException(status_code=404, detail="model not found")
         return {"model_id": model_id, "events": registry.history(model_id, limit)}
+
+    @app.get("/models/{model_id:path}", tags=["models"])
+    def get_model(model_id: str) -> dict[str, object]:
+        record = registry.get_model(model_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="model not found")
+        return record.model_dump(mode="json")
 
     @app.post("/probe", tags=["probes"])
     def probe_model(request: ProbeRequest) -> dict[str, object]:
