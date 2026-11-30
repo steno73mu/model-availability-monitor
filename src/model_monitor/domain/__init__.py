@@ -1,0 +1,1 @@
+"""Domain layer: enums and schemas (schema v1.2)."""
