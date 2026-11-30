@@ -1,6 +1,8 @@
 """Offline-first CLI."""
 from __future__ import annotations
-import argparse,json,os,sys,sqlite3\nfrom contextlib import contextmanager\nimport socket
+import argparse,json,os,sys,sqlite3
+from contextlib import contextmanager
+import socket
 from pathlib import Path
 from .connectors.nvidia import NVIDIAConnector,classify_category,classify_protocol
 from .domain.enums import ModelState
@@ -10,7 +12,15 @@ from .engine.recommender import Recommender
 from .security.sanitizer import OnlineAuthorizationError,redact_secrets
 from .storage.sqlite_store import DEFAULT_FRESH_WINDOW_SECONDS,SQLiteStore
 DEFAULT_DB=os.environ.get("MODEL_MONITOR_DB","monitor.db")
-EXIT_OK,EXIT_INVALID_ARGUMENT,EXIT_NETWORK_AUTHORIZATION_REQUIRED,EXIT_REGISTRY_NOT_INITIALIZED=0,2,3,4\nclass NetworkDisabledError(RuntimeError): pass\n@contextmanager\ndef offline_guard():\n original_socket,original_create=socket.socket,socket.create_connection\n def denied(*args,**kwargs): raise NetworkDisabledError("network disabled in consultive command")\n socket.socket=denied;socket.create_connection=denied\n try: yield\n finally: socket.socket,socket.create_connection=original_socket,original_create
+EXIT_OK,EXIT_INVALID_ARGUMENT,EXIT_NETWORK_AUTHORIZATION_REQUIRED,EXIT_REGISTRY_NOT_INITIALIZED=0,2,3,4
+class NetworkDisabledError(RuntimeError): pass
+@contextmanager
+def offline_guard():
+ original_socket,original_create=socket.socket,socket.create_connection
+ def denied(*args,**kwargs): raise NetworkDisabledError("network disabled in consultive command")
+ socket.socket=denied;socket.create_connection=denied
+ try: yield
+ finally: socket.socket,socket.create_connection=original_socket,original_create
 def build_parser():
  p=argparse.ArgumentParser(prog="model-monitor",description="Offline-first model monitor")
  p.add_argument("--db",default=DEFAULT_DB)
@@ -59,7 +69,9 @@ def main(argv=None):
     initialized = False
    if not initialized:
     print("error: registry missing or empty; run sync --online first",file=sys.stderr);return 4
-  if a.command in ("query","inspect","recommend"):\n   with offline_guard(): return _HANDLERS[a.command](a,store)\n  return _HANDLERS[a.command](a,store)
+  if a.command in ("query","inspect","recommend"):
+   with offline_guard(): return _HANDLERS[a.command](a,store)
+  return _HANDLERS[a.command](a,store)
  except OnlineAuthorizationError as e:
   print(redact_secrets(f"error: {e}"),file=sys.stderr);return 3
 if __name__=="__main__":raise SystemExit(main())
