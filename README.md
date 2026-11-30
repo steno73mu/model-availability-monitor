@@ -84,6 +84,10 @@ python -m pytest -q
 
 CI covers Python 3.11, 3.12, and 3.13. Pull requests run on GitHub-hosted runners; trusted pushes also target the configured self-hosted runner.
 
+## HTTP API and Hermes
+
+A separate FastAPI adapter exposes the local registry and explicit Tier 1 probes without replacing the CLI core. Install with `python -m pip install -e ".[dev]"`, populate the database with `model-monitor sync --online`, then start `model-monitor-api`. The service listens on `127.0.0.1:8765` by default and initializes a fresh SQLite schema on startup. See [docs/API.md](docs/API.md) for endpoints, Hermes integration, and HTTP 404/410 state semantics.
+
 ## Known limitations
 
 - The NVIDIA Build catalog endpoint is configurable because an authoritative, stable public listing API was not confirmed in the published NVIDIA documentation. `/v1/models` remains the verified gateway discovery path.
