@@ -21,7 +21,7 @@ from ..security.sanitizer import (
     require_online_authorization,
 )
 
-DEFAULT_BASE_URL = "https://integrate.api.nvidia.com"
+DEFAULT_BASE_URL = "https://integrate.api.nvidia.com"\nNVIDIA_CATALOG_URL = os.environ.get("NVIDIA_CATALOG_URL", "https://integrate.api.nvidia.com/v1/models")
 
 LATENCY_DEGRADED_MS = 15_000.0
 
@@ -41,7 +41,7 @@ _CATEGORY_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 _PROTOCOL_BY_CATEGORY: dict[str, str] = {
-    "embeddings": "embeddings-api",
+    "embeddings": "openai-embeddings",
     "reranking": "rerank-api",
     "image-generation": "image-generation-api",
     "speech-recognition": "asr-api",
@@ -60,7 +60,7 @@ def classify_category(model_id: str) -> str:
     for keywords, category in _CATEGORY_RULES:
         if any(keyword in lowered for keyword in keywords):
             return category
-    return "chat"
+    return "llm_chat"
 
 
 def classify_protocol(category: str | None) -> str:
@@ -106,7 +106,7 @@ class NVIDIAConnector:
         require_online_authorization(online)
         discovered: dict[str, DiscoveredModel] = {}
         with self._client() as client:
-            response = client.get("/v1/models")
+            response = client.get(os.environ.get("NVIDIA_CATALOG_URL", "/v1/models"))
             response.raise_for_status()
             payload = response.json()
         for item in payload.get("data", []):

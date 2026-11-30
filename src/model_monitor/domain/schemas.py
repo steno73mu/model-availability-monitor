@@ -18,6 +18,8 @@ class DiscoveredModel(BaseModel):
     source: str = "endpoint"  # "endpoint" | "catalog"
     category: str | None = None
     protocol: str | None = None
+    modality: str = "llm_chat"
+    execution_mode: str = "unknown"
 
 
 class ProbeEvent(BaseModel):
@@ -29,6 +31,7 @@ class ProbeEvent(BaseModel):
     latency_ms: float | None = None
     ok: bool = False
     error: str | None = None
+    retry_after_seconds: float | None = None
 
 
 class ModelRecord(BaseModel):
@@ -43,6 +46,8 @@ class ModelRecord(BaseModel):
     evidence_status: EvidenceStatus = EvidenceStatus.STALE_OR_EMPTY
     detail: str | None = None
     schema_version: str = SCHEMA_VERSION
+    confidence: str = "UNKNOWN"
+    access_status: str = "UNKNOWN"
 
 
 class Recommendation(BaseModel):
