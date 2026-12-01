@@ -15,6 +15,10 @@ classifying them with an explicit state machine instead of a binary "up/down" fl
 - **`recommend` never modifies configuration.** It only reads the database and
   reports `config_modified: false`.
 
+## License
+
+This project is licensed under the [MIT License](LICENSE).
+
 ## Install
 
 ```bash
